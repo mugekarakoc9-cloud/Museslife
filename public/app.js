@@ -1,6 +1,7 @@
-import {reader,workouts} from './activities.js';
+import {archive,sourceTree,readArchived} from './collection.js';
+import {reader,workouts,program} from './activities.js';
 import * as db from './data.js';
-import {dateKey,shift,checked,types} from './model.js';
+import {dateKey,shift,checked,types,habitAmount} from './model.js';
 import {icon,esc,sections,btn,modal,close,toast} from './ui.js';
 import {state,view,catalog} from './views.js';
 import {editor,openFile} from './forms.js';
@@ -20,6 +21,9 @@ const focusKey=()=> 'ml-focus-'+(db.who()||'device');
 function applyProfile(){
   state.timer=Number(sessionStorage.getItem(focusKey())||0)||null;state.deck='';db.releaseUrls();paint();
 }
+function persistAgenda(){sessionStorage.setItem('ml-day',state.day);}
+const savedDay=sessionStorage.getItem('ml-day');if(/^\d{4}-\d\d-\d\d$/.test(savedDay||''))state.day=savedDay;
+window.addEventListener('pagehide',persistAgenda);
 function navigate(){
   const hash=location.hash.slice(1),page=Object.hasOwn(sections,hash)?hash:'today';
   if(dialog.open)close();state.page=page;sessionStorage.setItem('ml-page',page);paint();window.scrollTo(0,0);
@@ -32,8 +36,12 @@ function profile(p='1',code=''){
 }
 async function toggle(id,day){
   const r=db.get(id);
-  if(r.type==='task')await db.change([{...r,done:!r.done,doneDay:r.done?'':dateKey()}]);
-  if(r.type==='habit'){const key='check_'+r.id+'_'+day;if(checked(db.all(),r,day))await db.change([],[key]);else await db.change([{id:key,type:'check',ref:r.id,date:day}]);}
+  if(r.type==='task'){
+    const records=[{...r,done:!r.done,doneDay:r.done?'':dateKey()}],source=r.sourceRef&&db.get(r.sourceRef);
+    if(source){const units=new Set(source.completedUnits||[]);if(r.done)units.delete(r.unitRef);else units.add(r.unitRef);records.push({...source,completedUnits:[...units],position:units.size});}
+    await db.change(records);
+  }
+  if(r.type==='habit'){const key='check_'+r.id+'_'+day;if(checked(db.all(),r,day))await db.change([],[key]);else await db.change([{id:key,type:'check',ref:r.id,date:day,amount:r.quantity||1}]);}
   tone();paint();
 }
 function updateClock(){if(!state.timer)return;const secs=Math.max(0,Math.ceil((state.timer-Date.now())/1000)),t=Math.floor(secs/60)+':'+String(secs%60).padStart(2,'0');for(const x of document.querySelectorAll('#focus,#focus-count'))x.textContent=t;}
@@ -60,6 +68,10 @@ async function action(b){
     case 'new':editor(b.dataset.type,{kind:b.dataset.kind},paint);break;
     case 'edit':if(r)editor(r.type,r,paint);break;
     case 'at':editor('task',{date:state.day,time:b.dataset.time},paint);break;
+    case 'minus':case 'plus-habit':{
+      const day=b.dataset.day,id='check_'+r.id+'_'+day,amount=Math.max(0,habitAmount(db.all(),r,day)+(a==='minus'?-1:1));
+      if(amount)await db.change([{id,type:'check',ref:r.id,date:day,amount}]);else if(db.get(id)&&!db.get(id).deleted)await db.change([],[id]);tone();paint();break;
+    }
     case 'toggle':await toggle(b.dataset.id,b.dataset.day);break;
     case 'goto':location.hash=p;break;
     case 'day':state.day=b.dataset.day;paint();break;
@@ -76,11 +88,16 @@ async function action(b){
     case 'start':{const minutes=Number(document.querySelector('#minutes').value);if(!Number.isFinite(minutes)||minutes<1||minutes>240)throw Error('1–240 dakika seç.');const start=Date.now();state.timer=start+minutes*60000;sessionStorage.setItem(focusKey(),state.timer);sessionStorage.setItem(focusKey()+'start',start);close();paint();break;}
     case 'finish':{const start=Number(sessionStorage.getItem(focusKey()+'start')),mins=Math.max(0,Math.round((Math.min(Date.now(),state.timer)-start)/60000));if(mins)await db.change([{id:'focus_'+start,type:'log',title:'Odak oturumu',kind:'Odak',unit:'dk',amount:mins,date:dateKey(new Date(start)),time:new Date(start).toTimeString().slice(0,5)}]);syncTimerReset();close();paint();toast(mins+' dakika kaydedildi.');break;}
     case 'cancel-focus':syncTimerReset();close();paint();break;
+    case 'archive':await archive(b.dataset.key,paint);break;
+    case 'archive-read':await readArchived(r,paint);break;
+    case 'branches':await sourceTree(r,paint);break;
+    case 'pet':document.querySelector('#garden-pet').src='/api/collection/cat-'+b.dataset.key;tone();break;
+    case 'program':await program(paint);break;
     case 'reader':reader(r,paint);break;
     case 'workouts':await workouts(paint);break;
     case 'openfile':await openFile(r);break;
     case 'deck':state.deck=b.dataset.deck;paint();break;
-    case 'study':startStudy(state.deck,b.dataset.mode,paint);break;
+    case 'study':if(b.dataset.mode==='Eşleştirme'){(await import('./match.js')).matching(state.deck,paint);break;}startStudy(state.deck,b.dataset.mode,paint);break;
     case 'import':importData();break;case 'export':exportData();break;
     case 'update':{const reg=await navigator.serviceWorker?.getRegistration();if(reg){await reg.update();toast('Güncelleme denetlendi.');}else toast('Bu tarayıcıda çevrimdışı kurulum etkin değil.');break;}
   }
@@ -114,6 +131,6 @@ try{await db.init();navigate();applyProfile();if(invite)profile(invite[1],invite
 window.addEventListener('hashchange',navigate);
 setInterval(updateClock,1000);
 let syncing=false;
-async function refresh(){if(!db.who()||dialog.open||drag||document.hidden||syncing)return;syncing=true;const p=db.who();try{await db.load(p);paint();}catch(e){if(e.status===401)toast('Oturum sona erdi. Tekrar giriş yap.');}finally{syncing=false;}}
+async function refresh(){if(!db.who()||dialog.open||drag||document.hidden||syncing)return;syncing=true;const p=db.who();try{await db.load(p);paint();}catch(e){if(e.status===401){localStorage.removeItem('museslife-cloud');await db.load(null);applyProfile();profile();toast('Oturum sona erdi. Tekrar giriş yap.');}}finally{syncing=false;}}
 setInterval(refresh,30000);window.addEventListener('online',refresh);document.addEventListener('visibilitychange',refresh);
 if('serviceWorker' in navigator){const had=navigator.serviceWorker.controller;let pending=false;const reload=()=>{if(pending&&!dialog.open&&!drag){sessionStorage.setItem('ml-page',state.page);location.reload();}};navigator.serviceWorker.addEventListener('controllerchange',()=>{if(had){pending=true;reload();}});dialog.addEventListener('close',reload);navigator.serviceWorker.register('/sw.js',{updateViaCache:'none'}).then(reg=>{document.addEventListener('visibilitychange',()=>{if(!document.hidden)reg.update().catch(()=>{});});}).catch(()=>{});}

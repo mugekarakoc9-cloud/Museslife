@@ -13,6 +13,7 @@ export function editor(type,initial={},onSave){
   if(['task','habit','pin','goal','log'].includes(type))html+='<div class="cols">'+field(type==='goal'||type==='habit'?'Başlangıç':'Tarih','date',row.date,'date','required')+(['task','habit','pin','log'].includes(type)?field('Saat','time',row.time||'','time'):field('Bitiş','end',row.end||'','date'))+'</div>';
   if(type==='task')html+=field('Süre (dakika)','duration',row.duration||30,'number','min="1" max="1440" required')+area('Alt görevler (her satıra bir tane)','subs',(row.subs||[]).map(x=>x.title).join('\n'));
   if(type==='habit')html+='<label>Tekrar günleri</label><div class="fit">'+['Pzt','Sal','Çar','Per','Cum','Cmt','Paz'].map((s,i)=>{const d=(i+1)%7;return '<label><input name="days" type="checkbox" value="'+d+'" '+(!row.days?.length||row.days.includes(d)?'checked':'')+'>'+s+'</label>';}).join('')+'</div>';
+  if(type==='habit')html+='<div class="cols">'+field('Günlük miktar','quantity',row.quantity||1,'number','min="1" step="1" max="10000" required')+field('Birim','unit',row.unit||'kez')+'</div>';
   if(type==='pin')html+=field('Emoji','emoji',row.emoji??'✦','text','maxlength="32"')+select('Göreve tuttur','ref',[['','Bağımsız süs'],...all().filter(x=>x.type==='task').map(x=>[x.id,x.title])],row.ref||'');
   if(['task','habit','source','book','log'].includes(type))html+=select('Bağlı hedef','goal',[['','Hedef seçmeden devam et'],...all().filter(x=>x.type==='goal').map(x=>[x.id,x.title])],row.goal||'');
   if(type==='goal'){
@@ -42,7 +43,7 @@ export function editor(type,initial={},onSave){
     try{
       const data=new FormData(form),next={...row,type,id:row.id||crypto.randomUUID()};
       for(const key of ['title','date','end','time','body','emoji','ref','goal','category','unit','kind','until','deck','lang'])if(data.has(key))next[key]=String(data.get(key)).trim();
-      for(const key of ['target','position','pace','amount','duration'])if(data.has(key))next[key]=Number(data.get(key)||0);
+      for(const key of ['target','position','pace','amount','duration','quantity'])if(data.has(key))next[key]=Number(data.get(key)||0);
       if(type!=='pin'&&!next.title)throw Error('Başlık gir.');
       if(type==='habit'){next.days=data.getAll('days').map(Number);if(!next.days.length)throw Error('En az bir tekrar günü seç.');}
       if(type==='task'){next.subs=String(data.get('subs')||'').split('\n').map(x=>x.trim()).filter(Boolean).map(t=>({title:t,done:data.getAll('subDone').some(i=>row.subs?.[Number(i)]?.title===t)}));}

@@ -38,3 +38,15 @@ test('three separate profiles, invite consumption, conflicting edits and private
   assert.equal((await call('records','PATCH',edit,tokens[0],{origin:'https://other.example'})).status,403);
   await call('logout','POST',{},tokens[0]);assert.equal((await call('me','GET',undefined,tokens[0])).status,401);
 });
+import {sleepSlice,classicDay} from '../public/model.js';
+import {convertSnapshot} from '../legacy.js';
+test('sleep crosses midnight and training calendar stops at day 90',()=>{
+ const r={type:'log',kind:'Uyku',date:'2026-11-30',time:'23:45',until:'07:15'};
+ assert.deepEqual(sleepSlice(r,'2026-11-30'),{time:'23:45',duration:15});
+ assert.deepEqual(sleepSlice(r,'2026-12-01'),{time:'00:00',duration:435});
+ assert.equal(sleepSlice(r,'2026-12-02'),null);assert.deepEqual(classicDay(1),[1,12]);assert.deepEqual(classicDay(91),[]);
+});
+test('migration preserves stable identifiers, notes, media deduplication and counter history',async()=>{
+ const sample={state:{habits:{'2026-12-01':{Water:2}},tasks:[{id:'a',title:'One',done:true,date:'2026-12-01'}],mxNotes:{books:[{id:'n',title:'Book',pages:[{id:'p',text:'Notes'}]}]}},media:{x:{hash:'a'.repeat(64),type:'image/gif'},y:{hash:'a'.repeat(64),type:'image/gif'}}};
+ const a=await convertSnapshot(sample);assert.deepEqual(a,await convertSnapshot(sample));assert.equal(a.files.length,1);assert.equal(a.rows.find(x=>x.type==='note').body,'Notes');assert.equal(a.rows.find(x=>x.kind==='Sayaç').amount,2);
+});

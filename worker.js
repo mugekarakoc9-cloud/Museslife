@@ -80,6 +80,15 @@ export async function api(req,env){
   if(!s)return json({error:'Oturum açman gerekiyor.'},401);
   if(path==='/api/me')return json({profile:s.profile});
   const prefix='profiles/'+s.profile+'/data/';
+  if(path.startsWith('/api/collection/')&&req.method==='GET'&&s.profile==='1'){
+    const name=path.slice('/api/collection/'.length);if(!/^[a-z0-9-]{1,45}$/.test(name))return json({},404);
+    const manifest=await read(b,'profiles/1/catalog.json');
+    if(!manifest||!Object.hasOwn(manifest,name))return json({},404);
+    const entry=manifest[name],object=await b.get(prefix+'media/'+entry.id);if(!object)return json({},404);
+    const headers={'content-type':entry.mime,'cache-control':'private, no-store','x-content-type-options':'nosniff','cross-origin-resource-policy':'same-origin'};
+    if(entry.encoding)headers['content-encoding']=entry.encoding;
+    return new Response(object.body,{headers,encodeBody:'manual'});
+  }
   if(path==='/api/import-muses'&&req.method==='POST'&&s.profile==='1'){
     const result=await importOwner(env,prefix);return json(result,result.conflict?409:200);
   }
@@ -126,7 +135,7 @@ export async function api(req,env){
   }
   return json({},404);
 }
-const mime={html:'text/html',css:'text/css',js:'text/javascript',svg:'image/svg+xml',webmanifest:'application/manifest+json'};
+const mime={png:'image/png',html:'text/html',css:'text/css',js:'text/javascript',svg:'image/svg+xml',webmanifest:'application/manifest+json'};
 export default {async fetch(req,env){
   const path=new URL(req.url).pathname;
   if(path.startsWith('/api/')){
@@ -134,5 +143,6 @@ export default {async fetch(req,env){
   }
   const file=path==='/'?'/index.html':path;
   if(!['GET','HEAD'].includes(req.method)||!Object.hasOwn(STATIC,file))return new Response(null,{status:404});
-  return new Response(req.method==='HEAD'?null:STATIC[file],{headers:{'content-type':mime[file.split('.').pop()]+'; charset=utf-8','cache-control':'no-cache','x-content-type-options':'nosniff','referrer-policy':'no-referrer','permissions-policy':'microphone=(self), camera=(), geolocation=()','content-security-policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob:; frame-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"}});
+  const binary=file.endsWith('.png');const body=req.method==='HEAD'?null:binary?Uint8Array.from(atob(STATIC[file]),c=>c.charCodeAt(0)):STATIC[file];
+  return new Response(body,{headers:{'content-type':mime[file.split('.').pop()]+(binary?'':'; charset=utf-8'),'cache-control':'no-cache','x-content-type-options':'nosniff','referrer-policy':'no-referrer','permissions-policy':'microphone=(self), camera=(), geolocation=()','content-security-policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob:; frame-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"}});
 }};

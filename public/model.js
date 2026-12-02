@@ -10,11 +10,11 @@ export function due(r,day) {
   return r.date===day;
 }
 export function checked(items,r,day) {
-  return r.type==='task' ? Boolean(r.done) : items.some(x=>x.type==='check' && x.ref===r.id && x.date===day);
+  return r.type==='task' ? Boolean(r.done) : habitAmount(items,r,day)>=(r.quantity||1);
 }
 export function progress(items,goal) {
   const linked=items.filter(r=>r.goal===goal.id || goal.links?.includes(r.id));
-  return linked.reduce((n,r)=>n+(r.type==='task'?Number(!!r.done):r.type==='habit'?items.filter(x=>x.type==='check'&&x.ref===r.id).length:r.type==='book'||r.type==='source'?Number(r.position||0):r.type==='log'?Number(r.amount||0):0),Number(goal.amount||0));
+  return linked.reduce((n,r)=>n+(r.type==='task'?Number(!!r.done&&!linked.some(source=>source.id===r.sourceRef&&source.completedUnits?.includes(r.unitRef))):r.type==='habit'?items.filter(x=>x.type==='check'&&x.ref===r.id).reduce((sum,x)=>sum+Number(x.amount??1),0):r.type==='book'||r.type==='source'?Number(r.position||0):r.type==='log'?Number(r.amount||0):0),Number(goal.amount||0));
 }
 export function dayStats(items,day) {
   const plan=items.filter(r=>['task','habit'].includes(r.type)&&due(r,day));
@@ -31,3 +31,17 @@ export function reviewCard(items,card,grade,day) {
 }
 export const normalize = s => s.toLocaleLowerCase('en').normalize('NFKC').replace(/[^\p{L}\p{N} ]/gu,' ').trim().replace(/\s+/g,' ');
 export function duration(start,end){return (timeMin(end)-timeMin(start)+1440)%1440;}
+export function sleepSlice(r,day){
+  if(r.type!=='log'||r.kind!=='Uyku'||!r.time||!r.until)return null;
+  const start=timeMin(r.time),end=timeMin(r.until);if(start===end)return null;
+  if(day===r.date)return {time:r.time,duration:end>start?end-start:1440-start};
+  if(end<start&&day===shift(r.date,1)&&end>0)return {time:'00:00',duration:end};
+  return null;
+}
+export function classicDay(n){
+ const w=Math.ceil(n/7),i=(n-1)%7;
+ const plan=[4,8,13].includes(w)?[[4],[8],[6],[7],[8],[4],[]]:[5,6,7,10,12].includes(w)?[[9,12],[2],[10,12],[4],[5,12],[6],[]]:[[1,12],[2],[3,12],[4],[5,12],[6],[]];
+ return n>=1&&n<=90?plan[i]:[];
+}
+
+export function habitAmount(items,r,day){const event=items.find(x=>x.type==='check'&&x.ref===r.id&&x.date===day);return event?Number(event.amount??1):0;}
