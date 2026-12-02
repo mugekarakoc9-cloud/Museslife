@@ -1,0 +1,13 @@
+name = "museslife"
+main = "dist/worker.mjs"
+compatibility_date = "2025-11-01"
+workers_dev = true
+[[r2_buckets]]
+binding = "PRIVATE"
+bucket_name = "museslife-private"
+[[r2_buckets]]
+binding = "SOURCE_ARCHIVE"
+bucket_name = "muses-storage"
+[[r2_buckets]]
+binding = "WORKOUT_LIBRARY"
+bucket_name = "muses-p90x"

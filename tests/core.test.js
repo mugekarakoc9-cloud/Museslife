@@ -1,0 +1,40 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {due,dayStats,progress,reviewCard,reviewState,duration,week} from '../public/model.js';
+import {api} from '../worker.js';
+import {createHash} from 'node:crypto';
+test('actual completions, linked goals, recurring days and overnight sleep',()=>{
+  const day='2026-12-02',habit={id:'h',type:'habit',date:day,days:[3],goal:'g'},task={id:'t',type:'task',date:day,done:true,goal:'g'};
+  const rows=[habit,task,{id:'ch',type:'check',ref:'h',date:day},{id:'b',type:'book',position:17},{id:'g',type:'goal',links:['t','b']}];
+  assert.equal(progress(rows,rows.at(-1)),19);assert.deepEqual(dayStats(rows,day),{planned:2,done:2,focus:0});assert.equal(due(habit,'2026-12-03'),false);
+  assert.equal(duration('23:00','07:15'),495);assert.equal(week(day)[0],'2026-11-30');
+  const c={id:'c',date:day};const review=reviewCard([],c,3,day);assert.deepEqual(reviewState([review],c),{level:2,next:'2026-12-05'});
+});
+class Bucket {
+  map=new Map();
+  async get(k){const v=this.map.get(k);return v&&{etag:v.etag,json:async()=>JSON.parse(v.body),size:v.body.length,body:v.body,writeHttpMetadata:h=>h.set('Content-Type','text/plain')};}
+  async put(k,body,options={}){const old=this.map.get(k),cond=options.onlyIf;if(cond?.etagDoesNotMatch==='*'&&old||cond?.etagMatches&&cond.etagMatches!==old?.etag)return null;
+    const v={etag:crypto.randomUUID(),body:typeof body==='string'?body:await new Response(body).text()};this.map.set(k,v);return v;}
+  async delete(k){this.map.delete(k);}
+}
+test('three separate profiles, invite consumption, conflicting edits and private files',async()=>{
+  const env={PRIVATE:new Bucket()},origin='https://museslife.example';
+  const call=(path,method='GET',body,token='',extra={})=>api(new Request(origin+'/api/'+path,{method,headers:{Origin:origin,Cookie:token,...extra},body:body===undefined?null:typeof body==='string'?body:JSON.stringify(body)}),env);
+  const tokens=[];
+  for(const p of ['1','2','3']){
+    const code=crypto.randomUUID();await env.PRIVATE.put('setup/'+p,JSON.stringify({hash:createHash('sha256').update(code).digest('hex')}));
+    const data={profile:p,code,password:'sample-unit-passphrase'};
+    const claim=await call('claim','POST',data);assert.equal(claim.status,200);
+    tokens.push(claim.headers.get('set-cookie').split(';')[0]);assert.equal((await call('claim','POST',data)).status,403);
+  }
+  assert.equal((await call('records')).status,401);
+  const edit={changes:[{id:'x',base:0,value:{id:'x',type:'note',title:'Private'}}]};
+  assert.equal((await call('records','PATCH',edit,tokens[0])).status,200);
+  assert.equal((await call('records','PATCH',edit,tokens[0])).status,409);
+  for(const t of tokens.slice(1))assert.deepEqual(await (await call('records','GET',undefined,t)).json(),{records:[]});
+  const id=crypto.randomUUID();
+  assert.equal((await call('media/'+id,'PUT','test',tokens[0],{'content-length':'4','content-type':'text/plain'})).status,201);
+  assert.equal((await call('media/'+id,'GET',undefined,tokens[1])).status,404);
+  assert.equal((await call('records','PATCH',edit,tokens[0],{origin:'https://other.example'})).status,403);
+  await call('logout','POST',{},tokens[0]);assert.equal((await call('me','GET',undefined,tokens[0])).status,401);
+});

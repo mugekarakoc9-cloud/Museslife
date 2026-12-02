@@ -1,0 +1,138 @@
+import { importOwner } from './legacy.js';
+const enc=new TextEncoder();
+const json=(value,status=200,headers={})=>new Response(JSON.stringify(value),{status,headers:{'content-type':'application/json','cache-control':'no-store','x-content-type-options':'nosniff',...headers}});
+const hex=bytes=>Array.from(new Uint8Array(bytes),x=>x.toString(16).padStart(2,'0')).join('');
+const rand=n=>hex(crypto.getRandomValues(new Uint8Array(n)));
+const sha=async s=>hex(await crypto.subtle.digest('SHA-256',enc.encode(s)));
+const equal=(a,b)=>{if(typeof a!=='string'||typeof b!=='string'||a.length!==b.length)return false;let diff=0;for(let i=0;i<a.length;i++)diff|=a.charCodeAt(i)^b.charCodeAt(i);return diff===0};
+async function passwordHash(password,salt){
+  const key=await crypto.subtle.importKey('raw',enc.encode(password),'PBKDF2',false,['deriveBits']);
+  return hex(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:enc.encode(salt),iterations:100000},key,256));
+}
+const read=async(bucket,key)=>(await bucket.get(key))?.json();
+const sessionCookie=(token,age)=>'__Host-museslife='+token+'; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age='+age;
+async function sessionKey(req){
+  const t=(req.headers.get('cookie')||'').match(/(?:^|;\s*)__Host-museslife=([a-f0-9]{64})(?:;|$)/)?.[1];
+  return t ? 'sessions/'+await sha(t):null;
+}
+async function session(req,bucket){const key=await sessionKey(req);const s=key&&await read(bucket,key);return s?.until>Date.now()?s:null;}
+async function issue(bucket,profile){
+  const token=rand(32),age=21*86400;
+  await bucket.put('sessions/'+await sha(token),JSON.stringify({profile,until:Date.now()+age*1000}));
+  return json({profile},200,{'set-cookie':sessionCookie(token,age)});
+}
+const idPattern=/^[a-zA-Z0-9_-]{1,110}$/;
+async function auth(req,bucket,path) {
+  const data=await req.json(),p=String(data.profile),pass=data.password;
+  if(!/^[123]$/.test(p)||typeof pass!=='string'||pass.length>200||pass.length<12)return json({error:'Profil veya parola geçersiz. Parola en az 12 karakter içermeli.'},400);
+  const key='profiles/'+p+'/auth';
+  if(path==='/api/claim'){
+    if(typeof data.code!=='string'||data.code.length>150)return json({error:'Davet geçersiz.'},403);
+    const setup=await read(bucket,'setup/'+p);
+    if(!setup||!equal(setup.hash,await sha(data.code)))return json({error:'Davet geçersiz.'},403);
+    const salt=rand(24);
+    const created=await bucket.put(key,JSON.stringify({salt,hash:await passwordHash(pass,salt)}),{onlyIf:{etagDoesNotMatch:'*'}});
+    if(!created)return json({error:'Bu profil etkinleştirilmiş. Parolanla giriş yap.'},409);
+    await bucket.delete('setup/'+p);
+    return issue(bucket,p);
+  }
+  const ip=await sha(req.headers.get('CF-Connecting-IP')||'local');
+  const rate='attempts/'+p+'/'+ip, now=Date.now(),attempt=await read(bucket,rate);
+  if(attempt?.end>now&&attempt.count>=8)return json({error:'Çok fazla deneme. 15 dakika sonra tekrar dene.'},429);
+  const info=await read(bucket,key);
+  if(!info||!equal(await passwordHash(pass,info.salt),info.hash)){
+    await bucket.put(rate,JSON.stringify({end:attempt?.end>now?attempt.end:now+900000,count:attempt?.end>now?attempt.count+1:1}));
+    return json({error:'Profil veya parola geçersiz.'},401);
+  }
+  await bucket.delete(rate);
+  return issue(bucket,p);
+}
+const allowedTypes=new Set(['task','habit','goal','note','source','book','card','log','pin','check','review','asset']);
+async function records(req,bucket,prefix){
+  const key=prefix+'records.json', obj=await bucket.get(key);
+  const rows=obj?await obj.json():{};
+  if(req.method==='GET')return json({records:Object.values(rows)});
+  if(req.method!=='PATCH')return json({},405);
+  const {changes}=await req.json();
+  if(!Array.isArray(changes)||!changes.length||changes.length>1000)return json({error:'Geçersiz kayıt listesi.'},400);
+  for(const ch of changes){
+    if(!ch||!idPattern.test(ch.id)||['__proto__','constructor','prototype'].includes(ch.id)||ch.id!==ch.value?.id&&!ch.remove)return json({},400);
+    const old=Object.hasOwn(rows,ch.id)?rows[ch.id]:null;
+    if((old?.rev||0)!==ch.base)return json({error:'Kayıt başka bir cihazda değişti. Güncel kayıtları yükleyip yeniden dene.'},409);
+    if(!ch.remove&&(!allowedTypes.has(ch.value.type)||JSON.stringify(ch.value).length>150000))return json({},400);
+    rows[ch.id]=ch.remove?{id:ch.id,deleted:true,rev:ch.base+1}:{...ch.value,deleted:false,rev:ch.base+1};
+  }
+  const body=JSON.stringify(rows);
+  if(enc.encode(body).length>18000000)return json({error:'Kayıt alanı dolu.'},413);
+  const saved=await bucket.put(key,body,{onlyIf:obj?{etagMatches:obj.etag}:{etagDoesNotMatch:'*'}});
+  return saved?json({records:changes.map(c=>rows[c.id])}):json({error:'Eşzamanlı değişiklik. Yeniden dene.'},409);
+}
+export async function api(req,env){
+  const url=new URL(req.url),path=url.pathname,b=env.PRIVATE;
+  if(!['GET','HEAD'].includes(req.method)&&req.headers.get('Origin')!==url.origin)return json({},403);
+  if(path==='/api/meta')return json({service:'Museslife',profiles:3});
+  if(['/api/claim','/api/login'].includes(path)&&req.method==='POST')return auth(req,b,path);
+  if(path==='/api/logout'&&req.method==='POST'){
+    const key=await sessionKey(req);if(key)await b.delete(key);
+    return json({},200,{'set-cookie':sessionCookie('',0)});
+  }
+  const s=await session(req,b);
+  if(!s)return json({error:'Oturum açman gerekiyor.'},401);
+  if(path==='/api/me')return json({profile:s.profile});
+  const prefix='profiles/'+s.profile+'/data/';
+  if(path==='/api/import-muses'&&req.method==='POST'&&s.profile==='1'){
+    const result=await importOwner(env,prefix);return json(result,result.conflict?409:200);
+  }
+  if(path==='/api/workouts'&&req.method==='GET'&&s.profile==='1'){
+    if(!env.WORKOUT_LIBRARY)return json({videos:[]});
+    const list=await env.WORKOUT_LIBRARY.list({prefix:'p90x/',limit:1000});
+    return json({videos:list.objects.filter(o=>/^p90x\/[^/]+\.mp4$/i.test(o.key)).map(o=>({name:o.key.slice(5,-4),url:'/api/workout-video?file='+encodeURIComponent(o.key.slice(5))})).sort((a,b)=>a.name.localeCompare(b.name,'tr',{numeric:true}))});
+  }
+  if(path==='/api/workout-video'&&['GET','HEAD'].includes(req.method)&&s.profile==='1'&&env.WORKOUT_LIBRARY){
+    const file=url.searchParams.get('file')||'';
+    if(!/^[^/\\]{1,240}\.mp4$/i.test(file))return json({},400);
+    const key='p90x/'+file,meta=await env.WORKOUT_LIBRARY.head(key);if(!meta)return json({},404);
+    const range=req.headers.get('range'),m=range?.match(/^bytes=(\d+)-(\d*)$/);
+    let lo=0,hi=meta.size-1;
+    if(range){if(!m)return new Response(null,{status:416,headers:{'Content-Range':'bytes */'+meta.size}});lo=Number(m[1]);hi=m[2]?Math.min(hi,Number(m[2])):hi;if(lo>hi)return new Response(null,{status:416,headers:{'Content-Range':'bytes */'+meta.size}});}
+    const headers={'content-type':'video/mp4','accept-ranges':'bytes','content-length':String(hi-lo+1),'cache-control':'private, no-store'};
+    if(range)headers['content-range']='bytes '+lo+'-'+hi+'/'+meta.size;
+    const body=req.method==='HEAD'?null:(await env.WORKOUT_LIBRARY.get(key,range?{range:{offset:lo,length:hi-lo+1}}:undefined))?.body;
+    return new Response(body,{status:range?206:200,headers});
+  }
+  if(path==='/api/records')return records(req,b,prefix);
+  const id=path.match(/^\/api\/media\/([a-f0-9-]{36})$/)?.[1];
+  if(id){
+    const key=prefix+'media/'+id;
+    if(req.method==='PUT'){
+      const size=Number(req.headers.get('content-length'));
+      if(!Number.isSafeInteger(size)||size<=0||size>95*1024*1024)return json({error:'Dosya sınırı 95 MB.'},413);
+      const type=req.headers.get('Content-Type')||'application/octet-stream';
+      if(!/^(image\/(png|jpeg|gif|webp|avif)|audio\/[a-z0-9.+-]+|video\/[a-z0-9.+-]+|application\/(pdf|epub\+zip|zip|octet-stream)|text\/plain)(;.*)?$/i.test(type))return json({error:'Dosya türü desteklenmiyor.'},415);
+      const saved=await b.put(key,req.body,{httpMetadata:{contentType:type},onlyIf:{etagDoesNotMatch:'*'}});
+      return json({},saved?201:409);
+    }
+    if(req.method==='DELETE'){await b.delete(key);return json({});}
+    if(req.method==='GET'||req.method==='HEAD'){
+      const obj=req.method==='HEAD'?await b.head(key):await b.get(key,{range:req.headers});
+      if(!obj)return json({},404);
+      const h=new Headers({'cache-control':'private, no-store','accept-ranges':'bytes','x-content-type-options':'nosniff','content-security-policy':"sandbox; default-src 'none'",'cross-origin-resource-policy':'same-origin'});
+      obj.writeHttpMetadata(h);let status=200;
+      if(obj.range&&typeof obj.range.offset==='number'&&typeof obj.range.length==='number'){
+        h.set('Content-Range','bytes '+obj.range.offset+'-'+(obj.range.offset+obj.range.length-1)+'/'+obj.size);h.set('Content-Length',obj.range.length);status=206;
+      }else h.set('Content-Length',obj.size);
+      return new Response(obj.body||null,{status,headers:h});
+    }
+  }
+  return json({},404);
+}
+const mime={html:'text/html',css:'text/css',js:'text/javascript',svg:'image/svg+xml',webmanifest:'application/manifest+json'};
+export default {async fetch(req,env){
+  const path=new URL(req.url).pathname;
+  if(path.startsWith('/api/')){
+    try{return await api(req,env);}catch(e){return json({error:e instanceof SyntaxError?'Geçersiz istek.':'İşlem tamamlanamadı. Tekrar dene.'},e instanceof SyntaxError?400:500);}
+  }
+  const file=path==='/'?'/index.html':path;
+  if(!['GET','HEAD'].includes(req.method)||!Object.hasOwn(STATIC,file))return new Response(null,{status:404});
+  return new Response(req.method==='HEAD'?null:STATIC[file],{headers:{'content-type':mime[file.split('.').pop()]+'; charset=utf-8','cache-control':'no-cache','x-content-type-options':'nosniff','referrer-policy':'no-referrer','permissions-policy':'microphone=(self), camera=(), geolocation=()','content-security-policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob:; frame-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"}});
+}};
