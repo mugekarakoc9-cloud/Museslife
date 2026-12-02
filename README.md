@@ -19,3 +19,7 @@ Her profil için 24 rastgele bayttan oluşan, küçük harfli hex biçimli tek k
 Ana profil için kelime ve kaynak arşivleri, okuma metinleri, pole atlası ve bahçe animasyonları özel Cloudflare depolamasından isteğe bağlı yüklenir. Diğer profiller kendi içeriklerini oluşturur. Antrenmanda P90X Classic takvimi ajandaya 90 günü yerleştirir. Kaynak bölümlerinden planlanan görevlerin tamamlanma durumu kaynağa da işlenir.
 
 Kaynak arşiv bağlamaları yalnızca okuma işlemlerinde kullanılır. Yeni kayıt ve dosyalar Museslife alanına yazılır. Üretim dalı Cloudflare Workers Builds üzerinden testlerden sonra dağıtılır.
+
+Tarayıcı testi için Python Playwright ve Chromium kurulu ortamda `npm run build` ardından `python tests/browser.py` çalıştır. Özel Chromium yolunu `CHROMIUM_PATH` ile verebilirsin. Senaryo yerel bir tarayıcı profili ve test mikrofonu kullanır.
+
+Kelime kartında **Dinle** cihazın konuşma özelliğini kullanır. Bulut profilindeki **Buluttan dinle** İngilizce örnek ses üretir. **Ses kaydı** kendi sesini dinletir. **Kaydı Cloudflare ile tanı** seçilince kısa kayıt metne çevrilir ve hedefle karşılaştırılır. Bu isteğe bağlı iki işlem Workers AI kullanımına dahildir.

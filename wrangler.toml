@@ -11,3 +11,5 @@ bucket_name = "muses-storage"
 [[r2_buckets]]
 binding = "WORKOUT_LIBRARY"
 bucket_name = "muses-p90x"
+[ai]
+binding = "AI"

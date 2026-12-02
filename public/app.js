@@ -1,3 +1,4 @@
+import {advancePeriod} from './calendar.js';
 import {archive,sourceTree,readArchived} from './collection.js';
 import {reader,workouts,program} from './activities.js';
 import * as db from './data.js';
@@ -74,6 +75,9 @@ async function action(b){
     }
     case 'toggle':await toggle(b.dataset.id,b.dataset.day);break;
     case 'goto':location.hash=p;break;
+    case 'calendar-mode':state.calendarMode=b.dataset.mode;sessionStorage.setItem('ml-calendar',state.calendarMode);paint();break;
+    case 'cal-day':case 'cal-month':state.day=b.dataset.day;state.calendarMode=a==='cal-day'?'day':'month';sessionStorage.setItem('ml-calendar',state.calendarMode);paint();break;
+    case 'period-prev':case 'period-next':state.day=advancePeriod(state.day,state.calendarMode,a==='period-prev'?-1:1);paint();break;
     case 'day':state.day=b.dataset.day;paint();break;
     case 'now':state.day=dateKey();paint();break;
     case 'weekback':case 'weeknext':state.day=shift(state.day,a==='weeknext'?7:-7);paint();break;

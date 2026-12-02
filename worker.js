@@ -80,6 +80,22 @@ export async function api(req,env){
   if(!s)return json({error:'Oturum açman gerekiyor.'},401);
   if(path==='/api/me')return json({profile:s.profile});
   const prefix='profiles/'+s.profile+'/data/';
+  if(path==='/api/voice'&&req.method==='POST'){
+    const {text}=await req.json();
+    if(typeof text!=='string'||text.trim().length<1||text.length>500)return json({error:'En fazla 500 karakter seç.'},400);
+    if(!env.AI)return json({error:'Bulut sesi kullanılamıyor.'},503);
+    const audio=await env.AI.run('@cf/deepgram/aura-2-en',{text:text.trim(),speaker:'luna',encoding:'mp3'});
+    return new Response(audio,{headers:{'content-type':'audio/mpeg','cache-control':'private, no-store'}});
+  }
+  if(path==='/api/transcribe'&&req.method==='POST'){
+    const size=Number(req.headers.get('Content-Length')),mime=req.headers.get('Content-Type')||'';
+    if(!Number.isSafeInteger(size)||size<32||size>2000000||!/^audio\/(webm|mp4|ogg|mpeg|wav|x-wav)(;|$)/i.test(mime))return json({error:'Kısa bir ses kaydı seç.'},400);
+    if(!env.AI)return json({error:'Bulut ses tanıma kullanılamıyor.'},503);
+    const bytes=new Uint8Array(await req.arrayBuffer());let binary='';
+    for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));
+    const voice=await env.AI.run('@cf/openai/whisper-large-v3-turbo',{audio:btoa(binary),language:url.searchParams.get('lang')==='tr'?'tr':'en',task:'transcribe',vad_filter:true});
+    return json({text:String(voice?.text||'').trim()});
+  }
   if(path.startsWith('/api/collection/')&&req.method==='GET'&&s.profile==='1'){
     const name=path.slice('/api/collection/'.length);if(!/^[a-z0-9-]{1,45}$/.test(name))return json({},404);
     const manifest=await read(b,'profiles/1/catalog.json');

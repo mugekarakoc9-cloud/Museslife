@@ -1,7 +1,8 @@
+import {modes,overview} from './calendar.js';
 import {all,get,who} from './data.js';
 import {dateKey,week,shift,due,checked,progress,dayStats,timeMin,clock,reviewState,sleepSlice,habitAmount} from './model.js';
 import {esc,icon,btn,ib,add,pretty,empty,names,sections} from './ui.js';
-export const state={page:'today',day:dateKey(),showAll:false,query:'',deck:'',timer:null};
+export const state={page:'today',day:dateKey(),showAll:false,query:'',deck:'',timer:null,calendarMode:sessionStorage.getItem('ml-calendar')||'day'};
 const archiveBtn=(label,key)=>who()==='1'?btn(label,'archive','folder','soft','data-key="'+key+'"'):'';
 const attr=r=>'data-id="'+esc(r.id)+'"';
 const title=(name,action='',sub='')=>'<div class="title between"><div><h1>'+esc(name)+'</h1>'+(sub?'<p class="subtitle">'+esc(sub)+'</p>':'')+'</div><div class="tools">'+action+'</div></div>';
@@ -32,9 +33,11 @@ function entry(r,d){
 }
 function agenda(){
   const d=state.day,rows=all().flatMap(r=>{const sleep=sleepSlice(r,d);if(sleep)return [{...r,...sleep,title:'☾ '+r.title}];return due(r,d)&&(['task','habit'].includes(r.type)||r.type==='pin'&&!r.ref||r.type==='log'&&r.time)?[r]:[];});
+  const head=title('Ajanda',add('task','Görev')+add('pin','Süs ekle'),pretty(d))+modes(state.calendarMode);
+  if(state.calendarMode!=='day')return head+overview(d,state.calendarMode,all());
   const untimed=rows.filter(r=>!r.time);
   const hours=Array.from({length:24},(_,i)=>i).filter(i=>state.showAll||i>=7&&i<=22||rows.some(r=>r.time&&Math.floor(timeMin(r.time)/60)===i));
-  return title('Ajanda',add('task','Görev')+add('pin','Süs ekle'),pretty(d))+'<div class="between"><div class="tools">'+ib('Önceki hafta','weekback','left')+btn('Bugüne dön','now')+ib('Sonraki hafta','weeknext','right')+'</div><input aria-label="Ajanda tarihi" type="date" id="agenda-date" value="'+d+'"></div><div class="week">'+week(d).map(k=>'<button data-act="day" data-day="'+k+'" data-dropday="'+k+'" class="'+(d===k?'active':'')+'">'+pretty(k,{weekday:'short'})+'<b>'+Number(k.slice(-2))+'</b></button>').join('')+'</div><div class="between"><h2>Gün akışı</h2>'+btn(state.showAll?'Gündüz saatleri':'24 saati göster','hours','clock')+'</div><div class="timeline" style="margin-top:12px"><div class="slot" data-time=""><button class="slottime" data-act="at" data-time="">Serbest</button><div class="slotbody">'+untimed.map(r=>entry(r,d)).join('')+'</div></div>'+hours.map(h=>{const t=clock(h*60);return '<div class="slot" data-time="'+t+'"><button class="slottime" data-act="at" data-time="'+t+'">'+t+'</button><div class="slotbody">'+rows.filter(r=>r.time&&Math.floor(timeMin(r.time)/60)===h).sort((a,b)=>a.time.localeCompare(b.time)).map(r=>entry(r,d)).join('')+'</div></div>';}).join('')+'</div>';
+  return head+'<div class="between"><div class="tools">'+ib('Önceki hafta','weekback','left')+btn('Bugüne dön','now')+ib('Sonraki hafta','weeknext','right')+'</div><input aria-label="Ajanda tarihi" type="date" id="agenda-date" value="'+d+'"></div><div class="week">'+week(d).map(k=>'<button data-act="day" data-day="'+k+'" data-dropday="'+k+'" class="'+(d===k?'active':'')+'">'+pretty(k,{weekday:'short'})+'<b>'+Number(k.slice(-2))+'</b></button>').join('')+'</div><div class="between"><h2>Gün akışı</h2>'+btn(state.showAll?'Gündüz saatleri':'24 saati göster','hours','clock')+'</div><div class="timeline" style="margin-top:12px"><div class="slot" data-time=""><button class="slottime" data-act="at" data-time="">Serbest</button><div class="slotbody">'+untimed.map(r=>entry(r,d)).join('')+'</div></div>'+hours.map(h=>{const t=clock(h*60);return '<div class="slot" data-time="'+t+'"><button class="slottime" data-act="at" data-time="'+t+'">'+t+'</button><div class="slotbody">'+rows.filter(r=>r.time&&Math.floor(timeMin(r.time)/60)===h).sort((a,b)=>a.time.localeCompare(b.time)).map(r=>entry(r,d)).join('')+'</div></div>';}).join('')+'</div>';
 }
 function card(r){
   const info=[r.deck,r.category,r.kind,r.type==='log'&&r.date,r.type==='log'&&r.amount?String(r.amount)+' '+(r.unit||''):'',r.target&&(r.type==='source'||r.type==='book')?(r.position||0)+' / '+r.target+' '+(r.type==='book'?'sayfa':'bölüm'):''].filter(Boolean).map(esc).join(' · ');
