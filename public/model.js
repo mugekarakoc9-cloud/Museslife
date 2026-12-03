@@ -31,13 +31,35 @@ export function reviewCard(items,card,grade,day) {
 }
 export const normalize = s => s.toLocaleLowerCase('en').normalize('NFKC').replace(/[^\p{L}\p{N} ]/gu,' ').trim().replace(/\s+/g,' ');
 export function duration(start,end){return (timeMin(end)-timeMin(start)+1440)%1440;}
-export function sleepSlice(r,day){
-  if(r.type!=='log'||r.kind!=='Uyku'||!r.time||!r.until)return null;
-  const start=timeMin(r.time),end=timeMin(r.until);if(start===end)return null;
-  if(day===r.date)return {time:r.time,duration:end>start?end-start:1440-start};
-  if(end<start&&day===shift(r.date,1)&&end>0)return {time:'00:00',duration:end};
-  return null;
+// Calendar dates and wall-clock times are stored separately (Turkey local time).
+// UTC arithmetic here prevents device timezone shifts from changing saved dates.
+function wallMinute(day,time){
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(day||'')||!/^([01]\d|2[0-3]):[0-5]\d$/.test(time||''))return NaN;
+  const ms=Date.parse(day+'T'+time+':00Z');
+  return Number.isFinite(ms)&&new Date(ms).toISOString().slice(0,10)===day?ms/60000:NaN;
 }
+export function sleepEndDate(r){
+  if(r.untilDate)return r.untilDate;
+  if(!Number.isFinite(wallMinute(r.date,r.time))||!Number.isFinite(wallMinute(r.date,r.until)))return '';
+  return r.until<r.time?shift(r.date,1):r.date;
+}
+export function sleepDuration(r){
+  const n=wallMinute(sleepEndDate(r),r.until)-wallMinute(r.date,r.time);
+  return Number.isFinite(n)&&n>0?n:0;
+}
+export function sleepSlice(r,day){
+  if(r.type!=='log'||r.kind!=='Uyku'||!sleepDuration(r))return null;
+  const midnight=wallMinute(day,'00:00');
+  const start=Math.max(midnight,wallMinute(r.date,r.time)),end=Math.min(midnight+1440,wallMinute(sleepEndDate(r),r.until));
+  return end>start?{time:clock(start-midnight),duration:end-start}:null;
+}
+export function sleepDayMinutes(items,day){
+  const intervals=items.map(r=>sleepSlice(r,day)).filter(Boolean).map(s=>[timeMin(s.time),timeMin(s.time)+s.duration]).sort((a,b)=>a[0]-b[0]);
+  let total=0,end=0;
+  for(const [a,b] of intervals){total+=Math.max(0,b-Math.max(a,end));end=Math.max(end,b);}
+  return total;
+}
+export function sleepLabel(n){return Math.floor(n/60)+' sa '+(n%60)+' dk';}
 export function classicDay(n){
  const w=Math.ceil(n/7),i=(n-1)%7;
  const plan=[4,8,13].includes(w)?[[4],[8],[6],[7],[8],[4],[]]:[5,6,7,10,12].includes(w)?[[9,12],[2],[10,12],[4],[5,12],[6],[]]:[[1,12],[2],[3,12],[4],[5,12],[6],[]];

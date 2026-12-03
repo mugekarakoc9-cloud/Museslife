@@ -1,5 +1,5 @@
 import {all,get,change,storeFile,dropFile,fileUrl} from './data.js';
-import {dateKey,duration,shift} from './model.js';
+import {dateKey,duration,shift,sleepEndDate,sleepDuration,sleepLabel} from './model.js';
 import {state} from './views.js';
 import {esc,btn,modal,close,toast,names} from './ui.js';
 const field=(label,name,value='',type='text',extra='')=>'<label>'+esc(label)+'<input name="'+name+'" type="'+type+'" value="'+esc(value)+'" '+extra+'></label>';
@@ -20,7 +20,7 @@ export function editor(type,initial={},onSave){
     html+='<div class="cols">'+field('Hedef miktarı','target',row.target||1,'number','min="1" step="any" required')+field('Birim','unit',row.unit||'adım')+'</div><div class="cols">'+field('Elle eklenen ilerleme','amount',row.amount||0,'number','min="0" step="any"')+field('Günlük miktar','pace',row.pace||'','number','min="0.01" step="any"')+'</div>'+btn('Bitişi hesapla','pace')+select('Bağlı kayıtlar (çoklu seçim)','links',all().filter(x=>['task','habit','book','source','log'].includes(x.type)).map(x=>[x.id,names[x.type]+' · '+x.title]),row.links||[],'multiple size="5"');
   }
   if(type==='source'||type==='book')html+='<div class="cols">'+field(type==='book'?'Toplam sayfa':'Toplam bölüm','target',row.target||'','number','min="1"')+field(type==='book'?'Okunan sayfa':'Biten bölüm','position',row.position||0,'number','min="0"')+'</div>';
-  if(type==='log')html+=select('Kayıt türü','kind',kinds.map(v=>[v,v]),row.kind||'Ruh hali')+'<div class="cols">'+field('Miktar','amount',row.amount??'','number','min="0" step="any"')+field('Birim','unit',row.unit||'')+'</div>'+field('Bitiş saati (uyku / antrenman)','until',row.until||'','time');
+  if(type==='log')html+=select('Kayıt türü','kind',kinds.map(v=>[v,v]),row.kind||'Ruh hali')+'<div class="cols">'+field('Miktar','amount',row.amount??'','number','min="0" step="any"')+field('Birim','unit',row.unit||'')+'</div>'+field('Bitiş saati (uyku / antrenman)','until',row.until||'','time')+'<div id="sleep-fields">'+field('Uyanış tarihi (boşsa otomatik)','untilDate',row.untilDate||'','date')+'<small id="sleep-preview" aria-live="polite"></small></div>';
   if(type==='card')html+=field('Liste','deck',row.deck||state.deck||'Genel','text','required maxlength="120"')+select('Ön yüzün dili','lang',[['en-US','İngilizce (ABD)'],['en-GB','İngilizce (BK)'],['tr-TR','Türkçe']],row.lang||'en-US');
   if(type==='note'||type==='source'||type==='book')html+=field('Klasör','category',row.category||'');
   if(type!=='pin')html+=area(type==='card'?'Arka yüz':'Notlar','body',row.body||'',type==='card'?'required maxlength="60000"':'maxlength="60000"');
@@ -29,6 +29,19 @@ export function editor(type,initial={},onSave){
   modal((names[type]||'Kayıt')+(exists?' düzenle':' ekle'),'<form id="editor" class="form">'+html+'<p class="error" role="alert"></p><div class="between">'+(exists?btn('Sil','remove','','soft'):'<span></span>')+'<button class="primary" type="submit">Kaydet</button></div></form>');
   const form=document.querySelector('#editor');
   form.querySelectorAll('button[data-act]').forEach(b=>b.type='button');
+  if(type==='log'){
+    const fields=form.elements,extra=form.querySelector('#sleep-fields');
+    const preview=()=>{
+      const isSleep=fields.kind.value==='Uyku';extra.hidden=!isSleep;fields.untilDate.disabled=!isSleep;
+      fields.time.required=isSleep;fields.until.required=isSleep;
+      if(!isSleep)return;
+      const record={date:fields.date.value,time:fields.time.value,until:fields.until.value,untilDate:fields.untilDate.value};
+      const n=sleepDuration(record),end=sleepEndDate(record);
+      form.querySelector('#sleep-preview').textContent=n?'Uyanış: '+end+' · '+sleepLabel(n):'Başlangıç ve uyanış tarih/saatini kontrol et.';
+    };
+    for(const key of ['kind','date','time','until','untilDate'])fields[key].addEventListener('input',preview);
+    preview();
+  }
   form.querySelector('[data-act="pace"]')?.addEventListener('click',()=>{
     const f=form.elements,pace=Number(f.pace.value);if(pace>0&&f.date.value)f.end.value=shift(f.date.value,Math.max(0,Math.ceil((Number(f.target.value)-Number(f.amount.value))/pace)-1));else toast('Başlangıç tarihi ve günlük miktar gir.');
   });
@@ -42,14 +55,20 @@ export function editor(type,initial={},onSave){
     let uploaded;
     try{
       const data=new FormData(form),next={...row,type,id:row.id||crypto.randomUUID()};
-      for(const key of ['title','date','end','time','body','emoji','ref','goal','category','unit','kind','until','deck','lang'])if(data.has(key))next[key]=String(data.get(key)).trim();
+      for(const key of ['title','date','end','time','body','emoji','ref','goal','category','unit','kind','until','untilDate','deck','lang'])if(data.has(key))next[key]=String(data.get(key)).trim();
       for(const key of ['target','position','pace','amount','duration','quantity'])if(data.has(key))next[key]=Number(data.get(key)||0);
       if(type!=='pin'&&!next.title)throw Error('Başlık gir.');
       if(type==='habit'){next.days=data.getAll('days').map(Number);if(!next.days.length)throw Error('En az bir tekrar günü seç.');}
       if(type==='task'){next.subs=String(data.get('subs')||'').split('\n').map(x=>x.trim()).filter(Boolean).map(t=>({title:t,done:data.getAll('subDone').some(i=>row.subs?.[Number(i)]?.title===t)}));}
       if(type==='goal'){next.links=data.getAll('links');if(next.end&&next.end<next.date)throw Error('Bitiş başlangıçtan önce olamaz.');}
       if(['book','source'].includes(type)&&next.target&&next.position>next.target)throw Error('İlerleme toplam miktarı aşamaz.');
-      if(type==='log'&&next.until&&next.time&&['Uyku','Antrenman'].includes(next.kind)){next.duration=duration(next.time,next.until);next.amount=next.duration;next.unit='dk';}
+      if(type==='log'&&next.kind==='Uyku'){
+        const minutes=sleepDuration(next);if(!minutes)throw Error('Uyanış, uyku başlangıcından sonra olmalı. Tarih ve saatleri kontrol et.');
+        next.untilDate=sleepEndDate(next);next.duration=minutes;next.amount=minutes;next.unit='dk';
+      }else if(type==='log'){
+        delete next.untilDate;
+        if(next.until&&next.time&&next.kind==='Antrenman'){next.duration=duration(next.time,next.until);next.amount=next.duration;next.unit='dk';}
+      }
       if(type==='log'&&next.kind==='Odak')next.unit='dk';
       const file=data.get('attachment');if(file?.size){uploaded=await storeFile(file);next.file=uploaded;}
       if(type==='pin'&&!next.emoji&&!next.file&&!next.title)throw Error('Bir emoji, görsel veya ad ekle.');

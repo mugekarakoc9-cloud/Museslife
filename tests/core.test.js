@@ -38,7 +38,7 @@ test('three separate profiles, invite consumption, conflicting edits and private
   assert.equal((await call('records','PATCH',edit,tokens[0],{origin:'https://other.example'})).status,403);
   await call('logout','POST',{},tokens[0]);assert.equal((await call('me','GET',undefined,tokens[0])).status,401);
 });
-import {sleepSlice,classicDay} from '../public/model.js';
+import {sleepSlice,sleepDuration,sleepEndDate,sleepDayMinutes,classicDay} from '../public/model.js';
 import {convertSnapshot} from '../legacy.js';
 test('sleep crosses midnight and training calendar stops at day 90',()=>{
  const r={type:'log',kind:'Uyku',date:'2026-11-30',time:'23:45',until:'07:15'};
@@ -49,4 +49,19 @@ test('sleep crosses midnight and training calendar stops at day 90',()=>{
 test('migration preserves stable identifiers, notes, media deduplication and counter history',async()=>{
  const sample={state:{habits:{'2026-12-01':{Water:2}},tasks:[{id:'a',title:'One',done:true,date:'2026-12-01'}],mxNotes:{books:[{id:'n',title:'Book',pages:[{id:'p',text:'Notes'}]}]}},media:{x:{hash:'a'.repeat(64),type:'image/gif'},y:{hash:'a'.repeat(64),type:'image/gif'}}};
  const a=await convertSnapshot(sample);assert.deepEqual(a,await convertSnapshot(sample));assert.equal(a.files.length,1);assert.equal(a.rows.find(x=>x.type==='note').body,'Notes');assert.equal(a.rows.find(x=>x.kind==='Sayaç').amount,2);
+});
+
+test('sleep uses actual dates, splits midnight and counts overlaps only once',()=>{
+ const day='2026-12-03',row={type:'log',kind:'Uyku',date:day,time:'04:00',until:'14:00'};
+ assert.equal(sleepEndDate(row),day);assert.equal(sleepDuration(row),600);
+ assert.deepEqual(sleepSlice(row,day),{time:'04:00',duration:600});
+ assert.equal(sleepSlice(row,'2026-12-02'),null);assert.equal(sleepSlice(row,'2026-12-04'),null);
+ const overnight={...row,date:'2026-12-02',time:'23:00',until:'07:00',untilDate:day};
+ assert.equal(sleepDuration(overnight),480);assert.equal(sleepDayMinutes([overnight],'2026-12-02'),60);
+ assert.equal(sleepDayMinutes([overnight,row],day),840);
+ assert.equal(sleepDuration({...row,untilDate:'2026-12-02'}),0);
+ assert.equal(sleepDuration({...row,until:'04:00'}),0);
+ assert.equal(sleepDuration({...row,until:'04:00',untilDate:'2026-12-04'}),1440);
+ assert.deepEqual(sleepSlice({...row,untilDate:'2026-12-04'},'2026-12-04'),{time:'00:00',duration:840});
+ assert.equal(sleepDuration({...row,time:'24:00'}),0);
 });
