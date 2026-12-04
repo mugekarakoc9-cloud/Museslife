@@ -2,13 +2,13 @@ import {all,change,request,who} from './data.js';
 import {dateKey,reviewCard,reviewState,normalize} from './model.js';
 import {btn,esc,modal,toast} from './ui.js';
 import {analyze,confusionPairs,contrastLabel} from './listening.js';
-let stream,recorder,recognition,run=0,url,ctx,voiceAudio,voiceUrl,timeout;
+let stream,recorder,recognition,run=0,url,ctx,voiceAudio,voiceUrl,timeout,listeningNavigation;
 export function tone(good=true){
   if(localStorage.getItem('ml-sound')==='off')return;
   try{ctx||=new AudioContext();ctx.resume().catch(()=>{});const o=ctx.createOscillator(),g=ctx.createGain(),now=ctx.currentTime;
   o.type='sine';o.frequency.setValueAtTime(good?554:330,now);o.frequency.exponentialRampToValueAtTime(good?830:260,now+.085);g.gain.setValueAtTime(.045,now);g.gain.exponentialRampToValueAtTime(.001,now+.14);o.connect(g);g.connect(ctx.destination);o.start(now);o.stop(now+.15);}catch{}
 }
-export function cleanStudy(){run++;clearTimeout(timeout);voiceAudio?.pause();if(voiceUrl)URL.revokeObjectURL(voiceUrl);voiceAudio=voiceUrl=null;try{recognition?.abort();if(recorder?.state==='recording')recorder.stop();}catch{}stream?.getTracks().forEach(t=>t.stop());if(url)URL.revokeObjectURL(url);stream=recorder=recognition=url=null;window.speechSynthesis?.cancel();}
+export function cleanStudy(){listeningNavigation?.abort();listeningNavigation=null;run++;clearTimeout(timeout);voiceAudio?.pause();if(voiceUrl)URL.revokeObjectURL(voiceUrl);voiceAudio=voiceUrl=null;try{recognition?.abort();if(recorder?.state==='recording')recorder.stop();}catch{}stream?.getTracks().forEach(t=>t.stop());if(url)URL.revokeObjectURL(url);stream=recorder=recognition=url=null;window.speechSynthesis?.cancel();}
 function speak(text,lang){
   if(!window.speechSynthesis){toast('Bu tarayıcı sesli okumayı desteklemiyor.');return;}
   speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text);u.lang=lang||'en-US';const voices=speechSynthesis.getVoices();
@@ -96,6 +96,37 @@ function enableBackTranslation(answer){
   answer.addEventListener('keydown',e=>{if(e.key==='Escape'&&!menu.hidden){e.preventDefault();e.stopPropagation();hide();}});
 }
 
+function enableListeningNext(container,advance){
+  listeningNavigation?.abort();
+  const controller=new AbortController(),{signal}=controller;
+  listeningNavigation=controller;
+  let start=null;
+  const ready=()=>!signal.aborted&&container.isConnected&&container.closest('dialog')?.open;
+  const selected=()=>Boolean(window.getSelection()?.toString());
+  const editable=target=>target instanceof Element&&Boolean(target.closest('input,textarea,select,[contenteditable]:not([contenteditable="false"])'));
+  document.addEventListener('keydown',e=>{
+    if(!ready()||e.defaultPrevented||e.isComposing||e.code!=='Space'&&e.key!==' '||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||editable(e.target)||selected())return;
+    e.preventDefault();e.stopPropagation();
+    if(!e.repeat)advance();
+  },{capture:true,signal});
+  container.style.touchAction='pan-y pinch-zoom';
+  container.addEventListener('touchstart',e=>{
+    start=null;
+    if(!ready()||e.touches.length!==1||editable(e.target))return;
+    const t=e.touches[0];start={id:t.identifier,x:t.clientX,y:t.clientY};
+  },{passive:true,signal});
+  container.addEventListener('touchmove',e=>{if(e.touches.length!==1)start=null;},{passive:true,signal});
+  container.addEventListener('touchcancel',()=>{start=null;},{passive:true,signal});
+  container.addEventListener('touchend',e=>{
+    const from=start;start=null;
+    if(!from||!ready()||e.touches.length||selected())return;
+    const t=Array.from(e.changedTouches).find(t=>t.identifier===from.id);
+    if(!t)return;
+    const dx=from.x-t.clientX,dy=Math.abs(from.y-t.clientY);
+    if(dx>=60&&dx>dy*1.5){if(e.cancelable)e.preventDefault();advance();}
+  },{passive:false,signal});
+}
+
 export function startStudy(deck,mode,onEnd){
   const cards=all().filter(c=>c.type==='card'&&(!deck||(c.deck||'Genel')===deck)),queue=shuffled(mode==='Tekrar'?cards.filter(c=>reviewState(all(),c).next<=dateKey()):cards);
   let index=0;
@@ -105,16 +136,19 @@ export function startStudy(deck,mode,onEnd){
     const c=queue[index],opts=shuffled([...new Set([c.body,...shuffled(cards.filter(x=>x.id!==c.id)).map(x=>x.body)])].slice(0,4));
     modal(mode,'<div class="study"><small>'+esc(deck||'Tüm listeler')+' · '+(index+1)+' / '+queue.length+'</small><strong>'+esc(mode==='Dinleme'?'Dinle ve yaz':c.title)+'</strong><div class="tools">'+btn('Dinle','voice','sound')+(who()&&!(c.lang||'en').startsWith('tr')?btn('Buluttan dinle','cloud-voice','sound'):'')+(mode==='Telaffuz'?btn('Telaffuzu dene','mic','mic')+btn('Ses kaydı','record'):'')+'</div><div id="answer" style="margin:16px 0">'+(['Yazma','Dinleme'].includes(mode)?'<form id="typed" class="form"><label>'+ (mode==='Dinleme'?'Duyduğun kelime':'Arka yüzdeki yanıt')+'<input name="answer" autocomplete="off" required></label><button class="soft">Kontrol et</button></form>':mode==='Test'&&opts.length>1?'<div class="tools">'+opts.map(v=>btn(v,'choice','','soft','data-answer="'+esc(v)+'"')).join('')+'</div>':btn('Yanıtı göster','reveal'))+'</div><div id="heard" role="status"></div><div id="grade" class="tools"></div></div>');
     const container=document.querySelector('.study'),answer=container.querySelector('#answer'),grade=container.querySelector('#grade');
+    let advancing=false;
+    function advance(){if(advancing||!container.isConnected||!container.closest('dialog')?.open)return;advancing=true;index++;draw();}
     function reveal(correct=null,submitted='',analysis=null){
       answer.innerHTML=(mode==='Dinleme'?'<h2>'+esc(c.title)+'</h2>'+(submitted&&!correct?'<p>Senin yanıtın: '+esc(submitted)+'</p>':'')+(analysis?'<p class="subtitle">'+esc(contrastLabel(analysis))+'</p>':''):'')+'<p class="study-back-text">'+esc(c.body)+'</p><div class="study-translate-menu" hidden><button type="button" class="soft">Çevir</button></div><button type="button" class="soft study-translate-selection">Seçili metni çevir</button><div class="study-translation" role="status" aria-live="polite"></div>'+(correct===null?'':'<b>'+(correct?'Doğru':'Tekrar çalış')+'</b>');
       enableBackTranslation(answer);
       if(correct!==null)tone(correct);
       grade.innerHTML=['Yazma','Dinleme'].includes(mode)&&correct!==null?'<span role="status">'+(correct?'Çok kolay':'Çok zor')+' · Çalışılmış</span>'+btn('Sonraki','study-next','','soft'):[['Tekrar',1],['İyi',2],['Kolay',3]].map(([t,n])=>btn(t,'grade','','soft','data-grade="'+n+'"')).join('');
+      if(mode==='Dinleme'&&correct!==null)enableListeningNext(container,advance);
     }
     container.onclick=async e=>{const b=e.target.closest('button');if(!b)return;
       try{switch(b.dataset.act){case 'voice':speak(c.title,c.lang);break;case 'cloud-voice':{
       const active=run;b.disabled=true;try{const resp=await fetch('/api/voice',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:c.title})});if(!resp.ok)throw Error('Bulut sesi çalınamadı.');const blob=await resp.blob();if(run!==active)break;voiceAudio?.pause();if(voiceUrl)URL.revokeObjectURL(voiceUrl);voiceUrl=URL.createObjectURL(blob);voiceAudio=new Audio(voiceUrl);await voiceAudio.play();}finally{b.disabled=false;}break;}
-      case 'mic':await record(c,container.querySelector('#heard'),b);break;case 'record':await recordAudio(container.querySelector('#heard'),b,run,c);break;case 'choice':reveal(b.dataset.answer===c.body);break;case 'reveal':reveal();break;case 'study-next':b.disabled=true;index++;draw();break;case 'grade':{grade.querySelectorAll('button').forEach(x=>x.disabled=true);await change([{id:crypto.randomUUID(),...reviewCard(all(),c,Number(b.dataset.grade),dateKey())}]);index++;draw();break;}}}catch(err){toast(err.message);grade.querySelectorAll('button').forEach(x=>x.disabled=false);}
+      case 'mic':await record(c,container.querySelector('#heard'),b);break;case 'record':await recordAudio(container.querySelector('#heard'),b,run,c);break;case 'choice':reveal(b.dataset.answer===c.body);break;case 'reveal':reveal();break;case 'study-next':b.disabled=true;advance();break;case 'grade':{grade.querySelectorAll('button').forEach(x=>x.disabled=true);await change([{id:crypto.randomUUID(),...reviewCard(all(),c,Number(b.dataset.grade),dateKey())}]);index++;draw();break;}}}catch(err){toast(err.message);grade.querySelectorAll('button').forEach(x=>x.disabled=false);}
     };
     const typed=container.querySelector('#typed');
     if(typed){
