@@ -65,3 +65,16 @@ test('sleep uses actual dates, splits midnight and counts overlaps only once',()
  assert.deepEqual(sleepSlice({...row,untilDate:'2026-12-04'},'2026-12-04'),{time:'00:00',duration:840});
  assert.equal(sleepDuration({...row,time:'24:00'}),0);
 });
+
+import {dateKey,timeKey,agendaHours,sleepWeek} from '../public/model.js';
+test('Istanbul midnight begins a new day and agenda always starts at zero',()=>{
+ assert.equal(dateKey(new Date('2026-12-03T20:59:00Z')),'2026-12-03');
+ assert.equal(dateKey(new Date('2026-12-03T21:00:00Z')),'2026-12-04');
+ assert.equal(timeKey(new Date('2026-12-03T21:00:00Z')),'00:00');
+ assert.deepEqual(agendaHours(),Array.from({length:24},(_,i)=>i));
+ const r={type:'log',kind:'Uyku',date:'2026-12-03',time:'23:30',until:'08:00'};
+ assert.equal(sleepDayMinutes([r],'2026-12-03'),30);assert.equal(sleepDayMinutes([r],'2026-12-04'),480);
+ assert.equal(sleepWeek([r],'2026-12-04').at(-1).minutes,480);
+ const after={...r,date:'2026-12-04',time:'02:00',until:'10:00'};
+ assert.equal(sleepDayMinutes([after],'2026-12-03'),0);assert.equal(sleepDayMinutes([after],'2026-12-04'),480);
+});

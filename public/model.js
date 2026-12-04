@@ -1,6 +1,11 @@
 export const types = ['task','habit','goal','note','source','book','card','log','pin','check','review','asset'];
-export const dateKey = (d = new Date()) => [d.getFullYear(),d.getMonth()+1,d.getDate()].map((v,i)=>i ? String(v).padStart(2,'0') : v).join('-');
-export function shift(day, n) { const d = new Date(day+'T12:00:00'); d.setDate(d.getDate()+n); return dateKey(d); }
+export const calendarZone = 'Europe/Istanbul';
+const dayFormat = new Intl.DateTimeFormat('en-CA',{timeZone:calendarZone,year:'numeric',month:'2-digit',day:'2-digit'});
+const timeFormat = new Intl.DateTimeFormat('en-GB',{timeZone:calendarZone,hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+export const dateKey = (d = new Date()) => { const p=Object.fromEntries(dayFormat.formatToParts(d).map(x=>[x.type,x.value]));return p.year+'-'+p.month+'-'+p.day; };
+export const timeKey = (d = new Date()) => timeFormat.format(d);
+export function shift(day,n){const d=new Date(day+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);}
+export const agendaHours=()=>Array.from({length:24},(_,i)=>i);
 export function monday(day) { return shift(day,-((new Date(day+'T12:00:00').getDay()+6)%7)); }
 export function week(day) { return Array.from({length:7},(_,i)=>shift(monday(day),i)); }
 export function timeMin(time) { const [h,m]=time.split(':').map(Number); return h*60+m; }
@@ -59,6 +64,7 @@ export function sleepDayMinutes(items,day){
   for(const [a,b] of intervals){total+=Math.max(0,b-Math.max(a,end));end=Math.max(end,b);}
   return total;
 }
+export function sleepWeek(items,day){return Array.from({length:7},(_,i)=>{const date=shift(day,i-6);return {date,minutes:sleepDayMinutes(items,date)};});}
 export function sleepLabel(n){return Math.floor(n/60)+' sa '+(n%60)+' dk';}
 export function classicDay(n){
  const w=Math.ceil(n/7),i=(n-1)%7;

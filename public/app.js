@@ -2,7 +2,7 @@ import {advancePeriod} from './calendar.js';
 import {archive,sourceTree,readArchived} from './collection.js';
 import {reader,workouts,program} from './activities.js';
 import * as db from './data.js';
-import {dateKey,shift,checked,types,habitAmount} from './model.js';
+import {dateKey,timeKey,shift,checked,types,habitAmount} from './model.js';
 import {icon,esc,sections,btn,modal,close,toast} from './ui.js';
 import {state,view,catalog} from './views.js';
 import {editor,openFile} from './forms.js';
@@ -81,7 +81,6 @@ async function action(b){
     case 'day':state.day=b.dataset.day;paint();break;
     case 'now':state.day=dateKey();paint();break;
     case 'weekback':case 'weeknext':state.day=shift(state.day,a==='weeknext'?7:-7);paint();break;
-    case 'hours':state.showAll=!state.showAll;paint();break;
     case 'close':close();break;
     case 'more':modal('Bölümler',groups.flatMap(g=>g[1]).map(x=>nav(x)).join(''));break;
     case 'profile':profile();break;
@@ -90,7 +89,7 @@ async function action(b){
     case 'search':search();break;
     case 'focus':focus();break;
     case 'start':{const minutes=Number(document.querySelector('#minutes').value);if(!Number.isFinite(minutes)||minutes<1||minutes>240)throw Error('1–240 dakika seç.');const start=Date.now();state.timer=start+minutes*60000;sessionStorage.setItem(focusKey(),state.timer);sessionStorage.setItem(focusKey()+'start',start);close();paint();break;}
-    case 'finish':{const start=Number(sessionStorage.getItem(focusKey()+'start')),mins=Math.max(0,Math.round((Math.min(Date.now(),state.timer)-start)/60000));if(mins)await db.change([{id:'focus_'+start,type:'log',title:'Odak oturumu',kind:'Odak',unit:'dk',amount:mins,date:dateKey(new Date(start)),time:new Date(start).toTimeString().slice(0,5)}]);syncTimerReset();close();paint();toast(mins+' dakika kaydedildi.');break;}
+    case 'finish':{const start=Number(sessionStorage.getItem(focusKey()+'start')),mins=Math.max(0,Math.round((Math.min(Date.now(),state.timer)-start)/60000));if(mins)await db.change([{id:'focus_'+start,type:'log',title:'Odak oturumu',kind:'Odak',unit:'dk',amount:mins,date:dateKey(new Date(start)),time:timeKey(new Date(start))}]);syncTimerReset();close();paint();toast(mins+' dakika kaydedildi.');break;}
     case 'cancel-focus':syncTimerReset();close();paint();break;
     case 'archive':await archive(b.dataset.key,paint);break;
     case 'archive-read':await readArchived(r,paint);break;
@@ -134,6 +133,7 @@ if(invite)history.replaceState(null,'','#today');else if(!location.hash&&Object.
 try{await db.init();navigate();applyProfile();if(invite)profile(invite[1],invite[2]);}catch(err){main.textContent='Kayıtlar açılamadı. Bağlantını kontrol edip sayfayı yenile. '+err.message;}
 window.addEventListener('hashchange',navigate);
 setInterval(updateClock,1000);
+let currentDay=dateKey();function midnightRefresh(){const now=dateKey();if(now===currentDay||dialog.open||drag)return;if(state.day===currentDay)state.day=now;currentDay=now;paint();}setInterval(midnightRefresh,1000);document.addEventListener('visibilitychange',midnightRefresh);dialog.addEventListener('close',midnightRefresh);
 let syncing=false;
 async function refresh(){if(!db.who()||dialog.open||drag||document.hidden||syncing)return;syncing=true;const p=db.who();try{await db.load(p);paint();}catch(e){if(e.status===401){localStorage.removeItem('museslife-cloud');await db.load(null);applyProfile();profile();toast('Oturum sona erdi. Tekrar giriş yap.');}}finally{syncing=false;}}
 setInterval(refresh,30000);window.addEventListener('online',refresh);document.addEventListener('visibilitychange',refresh);

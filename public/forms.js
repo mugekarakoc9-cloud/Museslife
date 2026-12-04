@@ -65,6 +65,7 @@ function saveFocusLinks(form,next){
 }
 export function editor(type,initial={},onSave){
   const row={date:state.page==='agenda'?state.day:dateKey(),...initial},exists=!!get(row.id);
+  if(type==='log'&&row.kind==='Uyku'&&!row.title)row.title='Uyku';
   let html=field(type==='card'?'Ön yüz':type==='pin'?'Ad (isteğe bağlı)':'Başlık','title',row.title||'', 'text',(type==='pin'?'':'required ')+'maxlength="500" autofocus');
   if(['task','habit','pin','goal','log'].includes(type))html+='<div class="cols">'+field(type==='goal'||type==='habit'?'Başlangıç':'Tarih','date',row.date,'date','required')+(['task','habit','pin','log'].includes(type)?field('Saat','time',row.time||'','time'):field('Bitiş','end',row.end||'','date'))+'</div>';
   if(type==='task')html+=field('Süre (dakika)','duration',row.duration||30,'number','min="1" max="1440" required')+area('Alt görevler (her satıra bir tane)','subs',(row.subs||[]).map(x=>x.title).join('\n'));
@@ -76,7 +77,7 @@ export function editor(type,initial={},onSave){
     html+='<div class="cols">'+field('Hedef miktarı','target',row.target||1,'number','min="1" step="any" required')+field('Birim','unit',row.unit||'adım')+'</div><div class="cols">'+field('Elle eklenen ilerleme','amount',row.amount||0,'number','min="0" step="any"')+field('Günlük miktar','pace',row.pace||'','number','min="0.01" step="any"')+'</div>'+btn('Bitişi hesapla','pace')+select('Bağlı kayıtlar (çoklu seçim)','links',all().filter(x=>['task','habit','book','source','log'].includes(x.type)).map(x=>[x.id,names[x.type]+' · '+x.title]),row.links||[],'multiple size="5"');
   }
   if(type==='source'||type==='book')html+='<div class="cols">'+field(type==='book'?'Toplam sayfa':'Toplam bölüm','target',row.target||'','number','min="1"')+field(type==='book'?'Okunan sayfa':'Biten bölüm','position',row.position||0,'number','min="0"')+'</div>';
-  if(type==='log')html+=select('Kayıt türü','kind',kinds.map(v=>[v,v]),row.kind||'Ruh hali')+'<div class="cols">'+field('Miktar','amount',row.amount??'','number','min="0" step="any"')+field('Birim','unit',row.unit||'')+'</div>'+field('Bitiş saati (uyku / antrenman)','until',row.until||'','time')+'<div id="sleep-fields">'+field('Uyanış tarihi (boşsa otomatik)','untilDate',row.untilDate||'','date')+'<small id="sleep-preview" aria-live="polite"></small></div>';
+  if(type==='log')html+=select('Kayıt türü','kind',kinds.map(v=>[v,v]),row.kind||'Ruh hali')+'<div class="cols">'+field('Miktar','amount',row.amount??'','number','min="0" step="any"')+field('Birim','unit',row.unit||'')+'</div>'+field('Bitiş saati (uyku / antrenman)','until',row.until||'','time')+'<div id="sleep-fields">'+field('Uyanış tarihi (otomatik, istersen değiştir)','untilDate',row.untilDate===sleepEndDate({...row,untilDate:''})?'':row.untilDate||'','date')+'<small id="sleep-preview" aria-live="polite"></small></div>';
   if(type==='log')html+='<div id="focus-links" class="form"><h3>Pomodoro bağlantıları</h3>'+select('Görev','focusTask',[],'')+select('Görev alt bölümü','focusSub',[],'')+select('Kaynak / kitap','focusSource',[],'')+select('Kaynak alt bölümü','focusUnit',[],'')+'<small aria-live="polite"></small><p>Bağlantılar isteğe bağlıdır. Süre ve tamamlanma durumu değişmez.</p></div>';
   if(type==='card')html+=field('Liste','deck',row.deck||state.deck||'Genel','text','required maxlength="120"')+select('Ön yüzün dili','lang',[['en-US','İngilizce (ABD)'],['en-GB','İngilizce (BK)'],['tr-TR','Türkçe']],row.lang||'en-US');
   if(type==='note'||type==='source'||type==='book')html+=field('Klasör','category',row.category||'');
@@ -88,13 +89,18 @@ export function editor(type,initial={},onSave){
   form.querySelectorAll('button[data-act]').forEach(b=>b.type='button');
   if(type==='log'){
     const fields=form.elements,extra=form.querySelector('#sleep-fields');
+    const label=(el,txt)=>{el.parentElement.firstChild.textContent=txt;};
     const preview=()=>{
       const isSleep=fields.kind.value==='Uyku';extra.hidden=!isSleep;fields.untilDate.disabled=!isSleep;
       fields.time.required=isSleep;fields.until.required=isSleep;
+      label(fields.date,isSleep?'Uyuduğun tarih':'Tarih');label(fields.time,isSleep?'Uyuduğun saat':'Saat');label(fields.until,isSleep?'Uyandığın saat':'Bitiş saati (antrenman)');
+      for(const k of ['amount','unit']){fields[k].parentElement.hidden=isSleep;fields[k].disabled=isSleep;}
       if(!isSleep)return;
+      if(!fields.title.value)fields.title.value='Uyku';
       const record={date:fields.date.value,time:fields.time.value,until:fields.until.value,untilDate:fields.untilDate.value};
       const n=sleepDuration(record),end=sleepEndDate(record);
-      form.querySelector('#sleep-preview').textContent=n?'Uyanış: '+end+' · '+sleepLabel(n):'Başlangıç ve uyanış tarih/saatini kontrol et.';
+      fields.untilDate.min=fields.date.value;fields.untilDate.placeholder=end||'';
+      form.querySelector('#sleep-preview').textContent=n?'Uyanış: '+end+' · '+sleepLabel(n)+' · Gece 00:00 yeni günün başlangıcıdır.':'Başlangıç ve uyanış tarih/saatini kontrol et.';
     };
     for(const key of ['kind','date','time','until','untilDate'])fields[key].addEventListener('input',preview);
     preview();focusLinks(form,row);
