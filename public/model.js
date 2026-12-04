@@ -1,4 +1,4 @@
-export const types = ['task','habit','goal','note','source','book','card','log','pin','check','review','asset'];
+export const types = ['task','habit','goal','note','source','book','card','log','pin','check','review','practice','asset'];
 export const calendarZone = 'Europe/Istanbul';
 const dayFormat = new Intl.DateTimeFormat('en-CA',{timeZone:calendarZone,year:'numeric',month:'2-digit',day:'2-digit'});
 const timeFormat = new Intl.DateTimeFormat('en-GB',{timeZone:calendarZone,hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
@@ -73,3 +73,34 @@ export function classicDay(n){
 }
 
 export function habitAmount(items,r,day){const event=items.find(x=>x.type==='check'&&x.ref===r.id&&x.date===day);return event?Number(event.amount??1):0;}
+
+/* Adaptive practice is independent of the spaced-repetition schedule. */
+export function practiceAttempt(card,mode,correct,day=dateKey()){
+ return {type:'practice',ref:card.id,mode,correct:Boolean(correct),date:day,at:Date.now()};
+}
+export function shuffledCards(cards,random=Math.random){
+ const queue=[...cards];for(let i=queue.length-1;i>0;i--){const j=Math.floor(random()*(i+1));[queue[i],queue[j]]=[queue[j],queue[i]];}return queue;
+}
+export function practiceQueue(items,cards,mode,deck,day=dateKey(),random=Math.random){
+ const scoped=cards.filter(c=>!deck||(c.deck||'Genel')===deck);
+ if(mode==='Tekrar')return shuffledCards(scoped.filter(c=>reviewState(items,c).next<=day),random);
+ const queue=shuffledCards(scoped,random);
+ if(deck)return queue;
+ const attempts=new Map(),reviews=new Map();
+ for(const r of items){
+  if(r.type==='practice'&&r.mode===mode&&typeof r.correct==='boolean'){
+   if(!attempts.has(r.ref))attempts.set(r.ref,[]);attempts.get(r.ref).push(r);
+  }else if(r.type==='review'){
+   const previous=reviews.get(r.ref);if(!previous||r.at>=previous.at)reviews.set(r.ref,r);
+  }
+ }
+ const score=new Map(queue.map(c=>{
+  const history=(attempts.get(c.id)||[]).sort((a,b)=>b.at-a.at);
+  const errors=history.filter(r=>!r.correct).length;
+  let streak=0;for(const r of history){if(!r.correct)break;streak++;}
+  const priority=errors?Math.max(0,errors*3+2*errors/history.length-streak*3):0;
+  const hard=reviews.get(c.id)?.level===0?1:0;
+  return [c.id,[priority,hard]];
+ }));
+ return queue.sort((a,b)=>score.get(b.id)[0]-score.get(a.id)[0]||score.get(b.id)[1]-score.get(a.id)[1]);
+}
