@@ -21,7 +21,8 @@ function focusLinks(form,row){
   fill(source,sources.map(x=>[x.id,x.title]),row.focusSource||'',row.focusSourceTitle);
   function taskSubs(selected=''){
     const t=tasks.find(x=>x.id===task.value);
-    const rows=(t?.subs||[]).map((x,i)=>[String(x.id||i),x.title]);
+    const rows=(t?.subs||[]).map((x,i)=>[String(x.id||('legacy:'+i+':'+x.title)),x.title]);
+    if(selected&&/^\d+$/.test(selected)&&t?.subs?.[Number(selected)]?.title===row.focusSubTitle)selected=rows[Number(selected)][0];
     fill(sub,rows,selected,row.focusSubTitle);sub.disabled=!task.value;
   }
   let request=0;
@@ -45,7 +46,7 @@ function focusLinks(form,row){
         function walk(ns,prefix=''){
           for(const n of ns){const index=i++,label=prefix?prefix+' › '+n.title:n.title;add(n.id||index,label);if(n.children?.length)walk(n.children,label);}
         }
-        walk(nodes);fill(unit,[...rows],unit.value||selected,row.focusUnitTitle);status.textContent='';
+        walk(nodes);fill(unit,[...rows],unit.value,row.focusUnitTitle);status.textContent='';
       }catch{if(seq===request)status.textContent='Arşiv açılamadı; mevcut bağlantılar ve planlanmış bölümler korunur.';}
     }
   }
@@ -115,7 +116,7 @@ export function editor(type,initial={},onSave){
       for(const key of ['target','position','pace','amount','duration','quantity'])if(data.has(key))next[key]=Number(data.get(key)||0);
       if(type!=='pin'&&!next.title)throw Error('Başlık gir.');
       if(type==='habit'){next.days=data.getAll('days').map(Number);if(!next.days.length)throw Error('En az bir tekrar günü seç.');}
-      if(type==='task'){next.subs=String(data.get('subs')||'').split('\n').map(x=>x.trim()).filter(Boolean).map(t=>({title:t,done:data.getAll('subDone').some(i=>row.subs?.[Number(i)]?.title===t)}));}
+      if(type==='task'){const used=new Set(),done=new Set(data.getAll('subDone').map(Number));next.subs=String(data.get('subs')||'').split('\n').map(x=>x.trim()).filter(Boolean).map(t=>{const i=(row.subs||[]).findIndex((s,j)=>s.title===t&&!used.has(j));if(i>=0)used.add(i);return {id:i>=0?(row.subs[i].id||('legacy:'+i+':'+t)):crypto.randomUUID(),title:t,done:done.has(i)};});}
       if(type==='goal'){next.links=data.getAll('links');if(next.end&&next.end<next.date)throw Error('Bitiş başlangıçtan önce olamaz.');}
       if(['book','source'].includes(type)&&next.target&&next.position>next.target)throw Error('İlerleme toplam miktarı aşamaz.');
       if(type==='log'&&next.kind==='Uyku'){
