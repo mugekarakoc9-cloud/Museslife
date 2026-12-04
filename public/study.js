@@ -59,7 +59,7 @@ export function startStudy(deck,mode,onEnd){
     };
     const typed=container.querySelector('#typed');if(typed){const input=typed.elements.answer;input.focus();typed.onsubmit=async e=>{e.preventDefault();if(input.disabled)return;const submitted=input.value.trim();if(!submitted)return;const correct=normalize(submitted)===normalize(mode==='Dinleme'?c.title:c.body);
       if(mode!=='Dinleme'||correct){reveal(correct,submitted);return;}
-      if(!/^[a-z]{2,60}(?:['’][a-z]+)?$/i.test(submitted)||!/^[a-z]{2,60}(?:['’][a-z]+)?$/i.test(c.title.trim())||(c.lang||'en').startsWith('tr')){reveal(false,submitted);return;}
+      if(!/^[a-z]{1,60}(?:['’][a-z]+)?$/i.test(submitted)||!/^[a-z]{1,60}(?:['’][a-z]+)?$/i.test(c.title.trim())||(c.lang||'en').startsWith('tr')){reveal(false,submitted);return;}
       const active=run;input.disabled=true;typed.querySelector('button').disabled=true;const id=crypto.randomUUID();
       try{const analysis=await analyze(c.title,submitted,c.lang);if(run!==active)return;await change([{id,type:'listening-confusion',ref:c.id,expected:c.title,answer:submitted,lang:c.lang||'en-US',date:dateKey(),at:Date.now(),...analysis}]);if(run===active)reveal(false,submitted,analysis);}
       catch(err){if(run===active){toast('Dinleme hatası kaydedilemedi: '+err.message);input.disabled=false;typed.querySelector('button').disabled=false;input.focus();}}
@@ -69,8 +69,8 @@ export function startStudy(deck,mode,onEnd){
 }
 
 export function personalListening(onEnd){
- const pairs=shuffled(confusionPairs(all()).filter(p=>p.kind==='contrast'&&p.edits?.length===1)),queue=shuffled(pairs.flatMap(p=>[{p,target:p.expected},{p,target:p.answer}]));let index=0;
- function draw(){cleanStudy();if(index>=queue.length){modal('Ses ayırt etme','<p class="subtitle">'+(index?index+' soru tamamlandı.':'Henüz doğrulanmış tek ses farkı yok. Dinleme çalışmasındaki hatalar burada birikir.')+'</p>'+btn('Kapat','close'));onEnd();return;}
+ const pairs=shuffled(confusionPairs(all()).filter(p=>p.kind==='contrast'&&p.edits?.length>0)),queue=shuffled(pairs.flatMap(p=>[{p,target:p.expected},{p,target:p.answer}]));let index=0;
+ function draw(){cleanStudy();if(index>=queue.length){modal('Ses ayırt etme','<p class="subtitle">'+(index?index+' soru tamamlandı.':'Henüz sözlükte doğrulanmış ses farkı yok. Dinleme çalışmasındaki hatalar burada birikir.')+'</p>'+btn('Kapat','close'));onEnd();return;}
   const {p,target}=queue[index],words=shuffled([p.expected,p.answer]),active=run;
   modal('Kişisel benzer sesler','<div class="study"><small>'+ (index+1)+' / '+queue.length+'</small><h2>Hangisini duydun?</h2><div class="tools">'+btn('Sesi dinle','personal-replay','sound')+'</div><div id="personal-options" class="tools">'+words.map((w,i)=>btn(w,'personal-choice','','soft','data-choice="'+i+'"')).join('')+'</div><div id="personal-feedback" role="status"></div></div>');
   const el=document.querySelector('.study'),feedback=el.querySelector('#personal-feedback');let busy=false,answered=false;
