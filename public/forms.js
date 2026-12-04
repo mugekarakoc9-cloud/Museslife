@@ -7,6 +7,61 @@ const opts=(list,selected)=>list.map(([v,t])=>'<option value="'+esc(v)+'" '+(Arr
 const select=(label,name,list,v,extra='')=>'<label>'+label+'<select name="'+name+'" '+extra+'>'+opts(list,v)+'</select></label>';
 const area=(label,name,value,extra='')=>'<label>'+label+'<textarea name="'+name+'" '+extra+'>'+esc(value)+'</textarea></label>';
 const kinds=['Ruh hali','Uyku','Odak','Yürüyüş','Su','Antrenman','Diğer'];
+// Focus links are metadata on the existing log, never a new session.
+function focusLinks(form,row){
+  const f=form.elements,host=form.querySelector('#focus-links'),status=host.querySelector('small');
+  const task=f.focusTask,sub=f.focusSub,source=f.focusSource,unit=f.focusUnit;
+  const tasks=all().filter(x=>x.type==='task'),sources=all().filter(x=>x.type==='source'||x.type==='book');
+  const fill=(el,rows,selected='',fallback='')=>{
+    const list=[['','Bağlantı yok'],...rows];
+    if(selected&&!list.some(([id])=>id===selected))list.push([selected,fallback||'Önceki bağlantı']);
+    el.innerHTML=opts(list,selected);
+  };
+  fill(task,tasks.map(x=>[x.id,x.title]),row.focusTask||'',row.focusTaskTitle);
+  fill(source,sources.map(x=>[x.id,x.title]),row.focusSource||'',row.focusSourceTitle);
+  function taskSubs(selected=''){
+    const t=tasks.find(x=>x.id===task.value);
+    const rows=(t?.subs||[]).map((x,i)=>[String(x.id||i),x.title]);
+    fill(sub,rows,selected,row.focusSubTitle);sub.disabled=!task.value;
+  }
+  let request=0;
+  async function sourceUnits(selected=''){
+    const seq=++request,s=sources.find(x=>x.id===source.value);
+    const rows=new Map();
+    const add=(id,title)=>rows.set(String(id),String(title));
+    for(const t of tasks)if(s&&t.sourceRef===s.id&&t.unitRef!=null)add(t.unitRef,t.title);
+    if(s?.pages?.length)s.pages.forEach((p,i)=>add(i+1,p.title||'Sayfa '+(i+1)));
+    if(s?.archiveSource===undefined&&!rows.size&&s?.target>0)
+      for(let i=1;i<=Math.min(2000,Number(s.target));i++)add(i,(s.type==='book'?'Sayfa ':'Bölüm ')+i);
+    fill(unit,[...rows],selected,row.focusUnitTitle);unit.disabled=!source.value;
+    status.textContent='';
+    if(s?.archiveSource!==undefined){
+      status.textContent='Kaynak bölümleri yükleniyor…';
+      try{
+        const {collection}=await import('./collection.js');
+        const nodes=await collection('source-'+s.archiveSource);
+        if(seq!==request)return;
+        let i=0;
+        function walk(ns,prefix=''){
+          for(const n of ns){const index=i++,label=prefix?prefix+' › '+n.title:n.title;add(n.id||index,label);if(n.children?.length)walk(n.children,label);}
+        }
+        walk(nodes);fill(unit,[...rows],unit.value||selected,row.focusUnitTitle);status.textContent='';
+      }catch{if(seq===request)status.textContent='Arşiv açılamadı; mevcut bağlantılar ve planlanmış bölümler korunur.';}
+    }
+  }
+  task.addEventListener('change',()=>taskSubs());
+  source.addEventListener('change',()=>sourceUnits());
+  f.kind.addEventListener('input',()=>{host.hidden=f.kind.value!=='Odak';});
+  host.hidden=f.kind.value!=='Odak';taskSubs(row.focusSub||'');sourceUnits(row.focusUnit||'');
+}
+function saveFocusLinks(form,next){
+  const f=form.elements;
+  for(const key of ['focusTask','focusSub','focusSource','focusUnit']){
+    const el=f[key],value=el.disabled?'':el.value;
+    if(value){next[key]=value;next[key+'Title']=el.selectedOptions[0]?.textContent||'';}
+    else{delete next[key];delete next[key+'Title'];}
+  }
+}
 export function editor(type,initial={},onSave){
   const row={date:state.page==='agenda'?state.day:dateKey(),...initial},exists=!!get(row.id);
   let html=field(type==='card'?'Ön yüz':type==='pin'?'Ad (isteğe bağlı)':'Başlık','title',row.title||'', 'text',(type==='pin'?'':'required ')+'maxlength="500" autofocus');
@@ -21,6 +76,7 @@ export function editor(type,initial={},onSave){
   }
   if(type==='source'||type==='book')html+='<div class="cols">'+field(type==='book'?'Toplam sayfa':'Toplam bölüm','target',row.target||'','number','min="1"')+field(type==='book'?'Okunan sayfa':'Biten bölüm','position',row.position||0,'number','min="0"')+'</div>';
   if(type==='log')html+=select('Kayıt türü','kind',kinds.map(v=>[v,v]),row.kind||'Ruh hali')+'<div class="cols">'+field('Miktar','amount',row.amount??'','number','min="0" step="any"')+field('Birim','unit',row.unit||'')+'</div>'+field('Bitiş saati (uyku / antrenman)','until',row.until||'','time')+'<div id="sleep-fields">'+field('Uyanış tarihi (boşsa otomatik)','untilDate',row.untilDate||'','date')+'<small id="sleep-preview" aria-live="polite"></small></div>';
+  if(type==='log')html+='<div id="focus-links" class="form"><h3>Pomodoro bağlantıları</h3>'+select('Görev','focusTask',[],'')+select('Görev alt bölümü','focusSub',[],'')+select('Kaynak / kitap','focusSource',[],'')+select('Kaynak alt bölümü','focusUnit',[],'')+'<small aria-live="polite"></small><p>Bağlantılar isteğe bağlıdır. Süre ve tamamlanma durumu değişmez.</p></div>';
   if(type==='card')html+=field('Liste','deck',row.deck||state.deck||'Genel','text','required maxlength="120"')+select('Ön yüzün dili','lang',[['en-US','İngilizce (ABD)'],['en-GB','İngilizce (BK)'],['tr-TR','Türkçe']],row.lang||'en-US');
   if(type==='note'||type==='source'||type==='book')html+=field('Klasör','category',row.category||'');
   if(type!=='pin')html+=area(type==='card'?'Arka yüz':'Notlar','body',row.body||'',type==='card'?'required maxlength="60000"':'maxlength="60000"');
@@ -40,7 +96,7 @@ export function editor(type,initial={},onSave){
       form.querySelector('#sleep-preview').textContent=n?'Uyanış: '+end+' · '+sleepLabel(n):'Başlangıç ve uyanış tarih/saatini kontrol et.';
     };
     for(const key of ['kind','date','time','until','untilDate'])fields[key].addEventListener('input',preview);
-    preview();
+    preview();focusLinks(form,row);
   }
   form.querySelector('[data-act="pace"]')?.addEventListener('click',()=>{
     const f=form.elements,pace=Number(f.pace.value);if(pace>0&&f.date.value)f.end.value=shift(f.date.value,Math.max(0,Math.ceil((Number(f.target.value)-Number(f.amount.value))/pace)-1));else toast('Başlangıç tarihi ve günlük miktar gir.');
@@ -69,7 +125,7 @@ export function editor(type,initial={},onSave){
         delete next.untilDate;
         if(next.until&&next.time&&next.kind==='Antrenman'){next.duration=duration(next.time,next.until);next.amount=next.duration;next.unit='dk';}
       }
-      if(type==='log'&&next.kind==='Odak')next.unit='dk';
+      if(type==='log'&&next.kind==='Odak'){next.unit='dk';saveFocusLinks(form,next);}
       const file=data.get('attachment');if(file?.size){uploaded=await storeFile(file);next.file=uploaded;}
       if(type==='pin'&&!next.emoji&&!next.file&&!next.title)throw Error('Bir emoji, görsel veya ad ekle.');
       await change([next]);if(uploaded&&row.file)await dropFile(row.file.id).catch(()=>{});
