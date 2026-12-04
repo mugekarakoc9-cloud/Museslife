@@ -38,6 +38,64 @@ async function recordAudio(report,b,current,card){
     transcribe.onclick=async()=>{transcribe.disabled=true;try{const result=await request('transcribe?lang='+(card.lang?.startsWith('tr')?'tr':'en'),'POST',blob);if(run===current){const text=document.createElement('p');text.textContent=result.text?'Algılanan: '+result.text+' · '+(normalize(result.text)===normalize(card.title)?'Metin eşleşti.':'Metin farklı.'):'Konuşma algılanamadı.';report.append(text);}}catch(err){toast(err.message);}finally{transcribe.disabled=false;}};
   }b.textContent='Tekrar kaydet';};rec.start();timeout=setTimeout(()=>{if(rec.state==='recording')rec.stop();},30000);b.textContent='Kaydı bitir';
 }
+
+// Translate only the selected text on the revealed side, never the entire deck.
+function enableBackTranslation(answer){
+  const body=answer.querySelector('.study-back-text');
+  const result=answer.querySelector('.study-translation');
+  const menu=answer.querySelector('.study-translate-menu');
+  const mobile=answer.querySelector('.study-translate-selection');
+  if(!body||!result||!menu||!mobile)return;
+  let selected='',ticket=0;
+  const selection=()=>{
+    const sel=window.getSelection();
+    if(!sel||sel.isCollapsed||!sel.rangeCount)return '';
+    const range=sel.getRangeAt(0);
+    return body.contains(range.startContainer)&&body.contains(range.endContainer)?sel.toString().trim():'';
+  };
+  const hide=()=>{menu.hidden=true;};
+  const cache=new Map();
+  async function translate(text){
+    hide();
+    if(!text){result.textContent='Önce çevirmek istediğin İngilizce metni seç.';return;}
+    if(text.length>1000){result.textContent='En fazla 1000 karakter seçebilirsin.';return;}
+    const current=++ticket;
+    result.textContent='Çevriliyor…';
+    try{
+      let translated=cache.get(text);
+      if(!translated&&globalThis.Translator){
+        try{
+          const opts={sourceLanguage:'en',targetLanguage:'tr'};
+          const availability=await globalThis.Translator.availability(opts);
+          if(availability!=='unavailable'){
+            const translator=await globalThis.Translator.create(opts);
+            try{translated=await translator.translate(text);}finally{translator.destroy?.();}
+          }
+        }catch{}
+      }
+      if(!translated&&who())translated=(await request('translate','POST',{text})).translation;
+      if(!translated)throw Error('Çeviri için desteklenen bir tarayıcı veya bulut profili gerekli.');
+      cache.set(text,translated);
+      if(current===ticket&&result.isConnected)result.textContent=translated;
+    }catch(e){if(current===ticket&&result.isConnected)result.textContent=e.message||'Çeviri yapılamadı.';}
+  }
+  body.addEventListener('contextmenu',e=>{
+    const text=selection();
+    if(!text)return;
+    e.preventDefault();e.stopPropagation();selected=text;
+    menu.hidden=false;
+    const rect=menu.getBoundingClientRect();
+    menu.style.left=Math.max(4,Math.min(e.clientX,innerWidth-rect.width-4))+'px';
+    menu.style.top=Math.max(4,Math.min(e.clientY,innerHeight-rect.height-4))+'px';
+  });
+  for(const button of [menu.querySelector('button'),mobile]){
+    button.addEventListener('pointerdown',e=>{const text=selection();if(text){selected=text;e.preventDefault();}});
+    button.addEventListener('click',e=>{e.stopPropagation();const text=button===mobile?(selection()||selected):selected;selected='';translate(text);});
+  }
+  body.addEventListener('pointerdown',()=>{hide();selected='';});
+  answer.addEventListener('keydown',e=>{if(e.key==='Escape'&&!menu.hidden){e.preventDefault();e.stopPropagation();hide();}});
+}
+
 export function startStudy(deck,mode,onEnd){
   const cards=all().filter(c=>c.type==='card'&&(!deck||(c.deck||'Genel')===deck)),queue=shuffled(mode==='Tekrar'?cards.filter(c=>reviewState(all(),c).next<=dateKey()):cards);
   let index=0;
@@ -48,7 +106,8 @@ export function startStudy(deck,mode,onEnd){
     modal(mode,'<div class="study"><small>'+esc(deck||'Tüm listeler')+' · '+(index+1)+' / '+queue.length+'</small><strong>'+esc(mode==='Dinleme'?'Dinle ve yaz':c.title)+'</strong><div class="tools">'+btn('Dinle','voice','sound')+(who()&&!(c.lang||'en').startsWith('tr')?btn('Buluttan dinle','cloud-voice','sound'):'')+(mode==='Telaffuz'?btn('Telaffuzu dene','mic','mic')+btn('Ses kaydı','record'):'')+'</div><div id="answer" style="margin:16px 0">'+(['Yazma','Dinleme'].includes(mode)?'<form id="typed" class="form"><label>'+ (mode==='Dinleme'?'Duyduğun kelime':'Arka yüzdeki yanıt')+'<input name="answer" autocomplete="off" required></label><button class="soft">Kontrol et</button></form>':mode==='Test'&&opts.length>1?'<div class="tools">'+opts.map(v=>btn(v,'choice','','soft','data-answer="'+esc(v)+'"')).join('')+'</div>':btn('Yanıtı göster','reveal'))+'</div><div id="heard" role="status"></div><div id="grade" class="tools"></div></div>');
     const container=document.querySelector('.study'),answer=container.querySelector('#answer'),grade=container.querySelector('#grade');
     function reveal(correct=null,submitted='',analysis=null){
-      answer.innerHTML=(mode==='Dinleme'?'<h2>'+esc(c.title)+'</h2>'+(submitted&&!correct?'<p>Senin yanıtın: '+esc(submitted)+'</p>':'')+(analysis?'<p class="subtitle">'+esc(contrastLabel(analysis))+'</p>':''):'')+'<p>'+esc(c.body)+'</p>'+(correct===null?'':'<b>'+(correct?'Doğru':'Tekrar çalış')+'</b>');
+      answer.innerHTML=(mode==='Dinleme'?'<h2>'+esc(c.title)+'</h2>'+(submitted&&!correct?'<p>Senin yanıtın: '+esc(submitted)+'</p>':'')+(analysis?'<p class="subtitle">'+esc(contrastLabel(analysis))+'</p>':''):'')+'<p class="study-back-text">'+esc(c.body)+'</p><div class="study-translate-menu" hidden><button type="button" class="soft">Çevir</button></div><button type="button" class="soft study-translate-selection">Seçili metni çevir</button><div class="study-translation" role="status" aria-live="polite"></div>'+(correct===null?'':'<b>'+(correct?'Doğru':'Tekrar çalış')+'</b>');
+      enableBackTranslation(answer);
       if(correct!==null)tone(correct);
       grade.innerHTML=[['Tekrar',1],['İyi',2],['Kolay',3]].map(([t,n])=>btn(t,'grade','','soft','data-grade="'+n+'"')).join('');
     }

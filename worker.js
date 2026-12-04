@@ -80,6 +80,14 @@ export async function api(req,env){
   if(!s)return json({error:'Oturum açman gerekiyor.'},401);
   if(path==='/api/me')return json({profile:s.profile});
   const prefix='profiles/'+s.profile+'/data/';
+  if(path==='/api/translate'&&req.method==='POST'){
+    const {text}=await req.json();
+    if(typeof text!=='string'||!text.trim()||text.length>1000)return json({error:'Geçerli bir metin seç (en fazla 1000 karakter).'},400);
+    if(!env.AI)return json({error:'Bulut çevirisi kullanılamıyor.'},503);
+    const result=await env.AI.run('@cf/meta/m2m100-1.2b',{text:text.trim(),source_lang:'en',target_lang:'tr'});
+    if(typeof result?.translated_text!=='string'||!result.translated_text.trim())return json({error:'Çeviri alınamadı.'},502);
+    return json({translation:result.translated_text});
+  }
   if(path==='/api/voice'&&req.method==='POST'){
     const {text}=await req.json();
     if(typeof text!=='string'||text.trim().length<1||text.length>500)return json({error:'En fazla 500 karakter seç.'},400);
