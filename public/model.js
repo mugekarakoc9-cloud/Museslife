@@ -1,4 +1,4 @@
-export const types = ['task','habit','goal','note','source','book','card','log','pin','check','review','asset'];
+export const types = ['task','habit','goal','note','source','book','card','log','pin','check','review','asset','listening-confusion','listening-practice'];
 export const calendarZone = 'Europe/Istanbul';
 const dayFormat = new Intl.DateTimeFormat('en-CA',{timeZone:calendarZone,year:'numeric',month:'2-digit',day:'2-digit'});
 const timeFormat = new Intl.DateTimeFormat('en-GB',{timeZone:calendarZone,hour:'2-digit',minute:'2-digit',hourCycle:'h23'});

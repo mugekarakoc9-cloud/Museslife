@@ -6,7 +6,7 @@ import {dateKey,timeKey,shift,checked,types,habitAmount} from './model.js';
 import {icon,esc,sections,btn,modal,close,toast} from './ui.js';
 import {state,view,catalog} from './views.js';
 import {editor,openFile} from './forms.js';
-import {startStudy,cleanStudy,tone} from './study.js';
+import {startStudy,cleanStudy,tone,personalListening} from './study.js';
 const main=document.querySelector('main'),dialog=document.querySelector('dialog');
 const groups=[['Plan',['today','agenda','habits','goals']],['Koleksiyon',['library','notes','cards']],['Gelişim',['logs','fitness','chart','garden']],['Tercihler',['settings']]];
 const nav=(p,mobile=false)=>'<a href="#'+p+'" class="nav '+(state.page===p?'active':'')+'" '+(state.page===p?'aria-current="page"':'')+'>'+icon(p)+'<span>'+esc(mobile&&p==='habits'?'Rutinler':sections[p])+'</span></a>';
@@ -100,6 +100,7 @@ async function action(b){
     case 'workouts':await workouts(paint);break;
     case 'openfile':await openFile(r);break;
     case 'deck':state.deck=b.dataset.deck;paint();break;
+    case 'personal-listening':personalListening(paint);break;
     case 'study':if(b.dataset.mode==='Eşleştirme'){(await import('./match.js')).matching(state.deck,paint);break;}startStudy(state.deck,b.dataset.mode,paint);break;
     case 'import':importData();break;case 'export':exportData();break;
     case 'update':{const reg=await navigator.serviceWorker?.getRegistration();if(reg){await reg.update();toast('Güncelleme denetlendi.');}else toast('Bu tarayıcıda çevrimdışı kurulum etkin değil.');break;}
