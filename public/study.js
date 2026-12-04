@@ -109,20 +109,39 @@ export function startStudy(deck,mode,onEnd){
       answer.innerHTML=(mode==='Dinleme'?'<h2>'+esc(c.title)+'</h2>'+(submitted&&!correct?'<p>Senin yanıtın: '+esc(submitted)+'</p>':'')+(analysis?'<p class="subtitle">'+esc(contrastLabel(analysis))+'</p>':''):'')+'<p class="study-back-text">'+esc(c.body)+'</p><div class="study-translate-menu" hidden><button type="button" class="soft">Çevir</button></div><button type="button" class="soft study-translate-selection">Seçili metni çevir</button><div class="study-translation" role="status" aria-live="polite"></div>'+(correct===null?'':'<b>'+(correct?'Doğru':'Tekrar çalış')+'</b>');
       enableBackTranslation(answer);
       if(correct!==null)tone(correct);
-      grade.innerHTML=[['Tekrar',1],['İyi',2],['Kolay',3]].map(([t,n])=>btn(t,'grade','','soft','data-grade="'+n+'"')).join('');
+      grade.innerHTML=['Yazma','Dinleme'].includes(mode)&&correct!==null?'<span role="status">'+(correct?'Çok kolay':'Çok zor')+' · Çalışılmış</span>'+btn('Sonraki','study-next','','soft'):[['Tekrar',1],['İyi',2],['Kolay',3]].map(([t,n])=>btn(t,'grade','','soft','data-grade="'+n+'"')).join('');
     }
     container.onclick=async e=>{const b=e.target.closest('button');if(!b)return;
       try{switch(b.dataset.act){case 'voice':speak(c.title,c.lang);break;case 'cloud-voice':{
       const active=run;b.disabled=true;try{const resp=await fetch('/api/voice',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:c.title})});if(!resp.ok)throw Error('Bulut sesi çalınamadı.');const blob=await resp.blob();if(run!==active)break;voiceAudio?.pause();if(voiceUrl)URL.revokeObjectURL(voiceUrl);voiceUrl=URL.createObjectURL(blob);voiceAudio=new Audio(voiceUrl);await voiceAudio.play();}finally{b.disabled=false;}break;}
-      case 'mic':await record(c,container.querySelector('#heard'),b);break;case 'record':await recordAudio(container.querySelector('#heard'),b,run,c);break;case 'choice':reveal(b.dataset.answer===c.body);break;case 'reveal':reveal();break;case 'grade':{grade.querySelectorAll('button').forEach(x=>x.disabled=true);await change([{id:crypto.randomUUID(),...reviewCard(all(),c,Number(b.dataset.grade),dateKey())}]);index++;draw();break;}}}catch(err){toast(err.message);grade.querySelectorAll('button').forEach(x=>x.disabled=false);}
+      case 'mic':await record(c,container.querySelector('#heard'),b);break;case 'record':await recordAudio(container.querySelector('#heard'),b,run,c);break;case 'choice':reveal(b.dataset.answer===c.body);break;case 'reveal':reveal();break;case 'study-next':b.disabled=true;index++;draw();break;case 'grade':{grade.querySelectorAll('button').forEach(x=>x.disabled=true);await change([{id:crypto.randomUUID(),...reviewCard(all(),c,Number(b.dataset.grade),dateKey())}]);index++;draw();break;}}}catch(err){toast(err.message);grade.querySelectorAll('button').forEach(x=>x.disabled=false);}
     };
-    const typed=container.querySelector('#typed');if(typed){const input=typed.elements.answer;input.focus();typed.onsubmit=async e=>{e.preventDefault();if(input.disabled)return;const submitted=input.value.trim();if(!submitted)return;const correct=normalize(submitted)===normalize(mode==='Dinleme'?c.title:c.body);
-      if(mode!=='Dinleme'||correct){reveal(correct,submitted);return;}
-      if(!/^[a-z]{1,60}(?:['’][a-z]+)?$/i.test(submitted)||!/^[a-z]{1,60}(?:['’][a-z]+)?$/i.test(c.title.trim())||(c.lang||'en').startsWith('tr')){reveal(false,submitted);return;}
-      const active=run;input.disabled=true;typed.querySelector('button').disabled=true;const id=crypto.randomUUID();
-      try{const analysis=await analyze(c.title,submitted,c.lang);if(run!==active)return;await change([{id,type:'listening-confusion',ref:c.id,expected:c.title,answer:submitted,lang:c.lang||'en-US',date:dateKey(),at:Date.now(),...analysis}]);if(run===active)reveal(false,submitted,analysis);}
-      catch(err){if(run===active){toast('Dinleme hatası kaydedilemedi: '+err.message);input.disabled=false;typed.querySelector('button').disabled=false;input.focus();}}
-    };}
+    const typed=container.querySelector('#typed');
+    if(typed){
+      const input=typed.elements.answer,submit=typed.querySelector('button');input.focus();
+      let saved=false;
+      typed.onsubmit=async e=>{
+        e.preventDefault();if(input.disabled||saved)return;
+        const submitted=input.value.trim();if(!submitted)return;
+        const correct=normalize(submitted)===normalize(mode==='Dinleme'?c.title:c.body);
+        const active=run,owner=who();input.disabled=true;submit.disabled=true;
+        try{
+          let analysis=null;
+          const records=[];
+          if(mode==='Dinleme'&&!correct&&/^[a-z]{1,60}(?:['’][a-z]+)?$/i.test(submitted)&&/^[a-z]{1,60}(?:['’][a-z]+)?$/i.test(c.title.trim())&&!(c.lang||'en').startsWith('tr')){
+            analysis=await analyze(c.title,submitted,c.lang);
+            records.push({id:crypto.randomUUID(),type:'listening-confusion',ref:c.id,expected:c.title,answer:submitted,lang:c.lang||'en-US',date:dateKey(),at:Date.now(),...analysis});
+          }
+          if(run!==active||who()!==owner)return;
+          records.push({id:crypto.randomUUID(),...reviewCard(all(),c,correct?3:1,dateKey()),mode,correct});
+          await change(records);
+          saved=true;
+          if(run===active)reveal(correct,submitted,analysis);
+        }catch(err){
+          if(run===active){toast('Çalışma kaydedilemedi: '+err.message);if(!saved){input.disabled=false;submit.disabled=false;input.focus();}}
+        }
+      };
+    }
   }
   draw();
 }
