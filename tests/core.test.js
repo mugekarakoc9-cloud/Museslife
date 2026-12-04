@@ -78,3 +78,19 @@ test('Istanbul midnight begins a new day and agenda always starts at zero',()=>{
  const after={...r,date:'2026-12-04',time:'02:00',until:'10:00'};
  assert.equal(sleepDayMinutes([after],'2026-12-03'),0);assert.equal(sleepDayMinutes([after],'2026-12-04'),480);
 });
+
+import {practiceAttempt,practiceQueue} from '../public/model.js';
+test('smart practice ranks mode-specific errors, respects deck and leaves SRS due filtering intact',()=>{
+ const day='2026-12-04',a={id:'a',type:'card',deck:'A',date:day},b={id:'b',type:'card',deck:'B',date:day},c={id:'c',type:'card',deck:'A',date:'2026-12-10'};
+ const cards=[a,b,c],p=(card,mode,correct,at)=>({...practiceAttempt(card,mode,correct,day),at});
+ const rows=[...cards,p(a,'Yazma',false,1),p(a,'Yazma',false,2),p(b,'Dinleme',false,3),p(c,'Test',false,4)];
+ assert.equal(practiceQueue(rows,cards,'Yazma','',day)[0].id,'a');
+ assert.equal(practiceQueue(rows,cards,'Dinleme','',day)[0].id,'b');
+ assert.equal(practiceQueue(rows,cards,'Test','',day)[0].id,'c');
+ assert.deepEqual(practiceQueue(rows,cards,'Dinleme','A',day).map(x=>x.id).sort(),['a','c']);
+ assert.deepEqual(practiceQueue(rows,cards,'Tekrar','',day).map(x=>x.id).sort(),['a','b']);
+ assert.deepEqual(reviewState(rows,a),{level:0,next:day});
+ assert.equal(practiceQueue([...rows,p(b,'Yazma',true,5)],cards,'Yazma','',day)[0].id,'a');
+ const recovered=[...rows,p(a,'Yazma',true,6),p(a,'Yazma',true,7),p(a,'Yazma',true,8),p(b,'Yazma',false,9)];
+ assert.equal(practiceQueue(recovered,cards,'Yazma','',day)[0].id,'b');
+});
