@@ -6,7 +6,7 @@ Türkçe kişisel ajanda ve çalışma uygulaması. Görevleri saatlere ve hafta
 
 Uygulama ilk açılışta bu cihazın yerel çalışma alanını gösterir. Bulut profili için davet bağlantısını açıp kişisel parolanı belirle. Sonraki cihazlarda profil numarası ve parolayla giriş yap. Yerel kayıtları Ayarlar üzerinden JSON olarak dışa aktarıp bulut profiline aktarabilirsin. JSON yedekleri dosya içeriklerini kapsamaz.
 
-Görev kartının solundaki tutamaktan saati veya günü değiştirebilirsin. Klavyeyle görev düzenleyicisinden tarih ve saat girilebilir. Tekrar tarihi gelen kelimeler Tekrar modunda açılır. Telaffuz tarayıcının algıladığı metni gösterir, ses kaydıyla kendi sesini dinleyebilirsin.
+Görev kartının solundaki tutamaktan saati veya günü değiştirebilirsin. Klavyeyle görev düzenleyicisinden tarih ve saat girilebilir. Tekrar zamanı gelen kelimeler Tekrar modunda açılır. Çok zor seçilen veya yanlış yanıtlanan yazma/dinleme kartları 10 dakika sonra yeniden hazır olur; diğer aralıklar ve eski kayıtların planlanmış tarihleri korunur. Telaffuz tarayıcının algıladığı metni gösterir, ses kaydıyla kendi sesini dinleyebilirsin.
 
 ## Geliştirme
 

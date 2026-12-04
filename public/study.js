@@ -1,5 +1,5 @@
 import {all,change,request,who} from './data.js';
-import {dateKey,reviewCard,reviewState,normalize} from './model.js';
+import {dateKey,reviewCard,reviewDue,normalize} from './model.js';
 import {btn,esc,modal,toast} from './ui.js';
 import {analyze,confusionPairs,contrastLabel} from './listening.js';
 let stream,recorder,recognition,run=0,url,ctx,voiceAudio,voiceUrl,timeout,listeningNavigation;
@@ -128,10 +128,14 @@ function enableListeningNext(container,advance){
 }
 
 export function startStudy(deck,mode,onEnd){
-  const cards=all().filter(c=>c.type==='card'&&(!deck||(c.deck||'Genel')===deck)),queue=shuffled(mode==='Tekrar'?cards.filter(c=>reviewState(all(),c).next<=dateKey()):cards);
+  const cards=all().filter(c=>c.type==='card'&&(!deck||(c.deck||'Genel')===deck)),queue=shuffled(mode==='Tekrar'?cards.filter(c=>reviewDue(all(),c)):cards);
   let index=0;
   function draw(){
     cleanStudy();
+    if(mode==='Tekrar'){
+      const rows=all(),now=Date.now(),pending=new Set(queue.slice(index).map(c=>c.id));
+      queue.push(...shuffled(cards.filter(c=>!pending.has(c.id)&&reviewDue(rows,c,now))));
+    }
     if(index>=queue.length){modal('Oturum tamamlandı','<p class="subtitle">'+(index?index+' kart çalışıldı.':'Bugün tekrar edilecek kart yok.')+'</p>'+btn('Kapat','close'));onEnd();return;}
     const c=queue[index],opts=shuffled([...new Set([c.body,...shuffled(cards.filter(x=>x.id!==c.id)).map(x=>x.body)])].slice(0,4));
     modal(mode,'<div class="study"><small>'+esc(deck||'Tüm listeler')+' · '+(index+1)+' / '+queue.length+'</small><strong>'+esc(mode==='Dinleme'?'Dinle ve yaz':c.title)+'</strong><div class="tools">'+btn('Dinle','voice','sound')+(who()&&!(c.lang||'en').startsWith('tr')?btn('Buluttan dinle','cloud-voice','sound'):'')+(mode==='Telaffuz'?btn('Telaffuzu dene','mic','mic')+btn('Ses kaydı','record'):'')+'</div><div id="answer" style="margin:16px 0">'+(['Yazma','Dinleme'].includes(mode)?'<form id="typed" class="form"><label>'+ (mode==='Dinleme'?'Duyduğun kelime':'Arka yüzdeki yanıt')+'<input name="answer" autocomplete="off" required></label><button class="soft">Kontrol et</button></form>':mode==='Test'&&opts.length>1?'<div class="tools">'+opts.map(v=>btn(v,'choice','','soft','data-answer="'+esc(v)+'"')).join('')+'</div>':btn('Yanıtı göster','reveal'))+'</div><div id="heard" role="status"></div><div id="grade" class="tools"></div></div>');
@@ -142,7 +146,7 @@ export function startStudy(deck,mode,onEnd){
       answer.innerHTML=(mode==='Dinleme'?'<h2>'+esc(c.title)+'</h2>'+(submitted&&!correct?'<p>Senin yanıtın: '+esc(submitted)+'</p>':'')+(analysis?'<p class="subtitle">'+esc(contrastLabel(analysis))+'</p>':''):'')+'<p class="study-back-text">'+esc(c.body)+'</p><div class="study-translate-menu" hidden><button type="button" class="soft">Çevir</button></div><button type="button" class="soft study-translate-selection">Seçili metni çevir</button><div class="study-translation" role="status" aria-live="polite"></div>'+(correct===null?'':'<b>'+(correct?'Doğru':'Tekrar çalış')+'</b>');
       enableBackTranslation(answer);
       if(correct!==null)tone(correct);
-      grade.innerHTML=['Yazma','Dinleme'].includes(mode)&&correct!==null?'<span role="status">'+(correct?'Çok kolay':'Çok zor')+' · Çalışılmış</span>'+btn('Sonraki','study-next','','soft'):[['Tekrar',1],['İyi',2],['Kolay',3]].map(([t,n])=>btn(t,'grade','','soft','data-grade="'+n+'"')).join('');
+      grade.innerHTML=['Yazma','Dinleme'].includes(mode)&&correct!==null?'<span role="status">'+(correct?'Çok kolay':'Çok zor · 10 dk sonra tekrar')+' · Çalışılmış</span>'+btn('Sonraki','study-next','','soft'):[['Çok zor · 10 dk',1],['İyi',2],['Kolay',3]].map(([t,n])=>btn(t,'grade','','soft','data-grade="'+n+'"')).join('');
       if(mode==='Dinleme'&&correct!==null)enableListeningNext(container,advance);
     }
     container.onclick=async e=>{const b=e.target.closest('button');if(!b)return;

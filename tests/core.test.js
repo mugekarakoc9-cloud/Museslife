@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {due,dayStats,progress,reviewCard,reviewState,duration,week} from '../public/model.js';
+import {due,dayStats,progress,reviewCard,reviewState,reviewDue,duration,week} from '../public/model.js';
 import {api} from '../worker.js';
 import {createHash} from 'node:crypto';
 test('actual completions, linked goals, recurring days and overnight sleep',()=>{
@@ -8,7 +8,7 @@ test('actual completions, linked goals, recurring days and overnight sleep',()=>
   const rows=[habit,task,{id:'ch',type:'check',ref:'h',date:day},{id:'b',type:'book',position:17},{id:'g',type:'goal',links:['t','b']}];
   assert.equal(progress(rows,rows.at(-1)),19);assert.deepEqual(dayStats(rows,day),{planned:2,done:2,focus:0});assert.equal(due(habit,'2026-12-03'),false);
   assert.equal(duration('23:00','07:15'),495);assert.equal(week(day)[0],'2026-11-30');
-  const c={id:'c',date:day};const review=reviewCard([],c,3,day);assert.deepEqual(reviewState([review],c),{level:2,next:'2026-12-05'});
+  const c={id:'c',date:day};const review=reviewCard([],c,3,day);assert.deepEqual(reviewState([review],c),{level:2,next:'2026-12-05',reviewed:true,grade:3});
 });
 class Bucket {
   map=new Map();
@@ -77,4 +77,24 @@ test('Istanbul midnight begins a new day and agenda always starts at zero',()=>{
  assert.equal(sleepWeek([r],'2026-12-04').at(-1).minutes,480);
  const after={...r,date:'2026-12-04',time:'02:00',until:'10:00'};
  assert.equal(sleepDayMinutes([after],'2026-12-03'),0);assert.equal(sleepDayMinutes([after],'2026-12-04'),480);
+});
+
+test('very hard returns after exactly ten minutes, including Istanbul midnight; old dates stay intact',()=>{
+ const day='2026-12-05',c={id:'c',date:day},now=Date.parse('2026-12-05T20:55:00Z');
+ const hard=reviewCard([],c,1,day,now);
+ assert.equal(hard.dueAt,now+600000);assert.equal(hard.next,'2026-12-06');
+ assert.equal(reviewState([hard],c).reviewed,true);
+ assert.equal(reviewDue([hard],c,now+599999),false);
+ assert.equal(reviewDue([hard],c,now+600000),true);
+ const again=reviewCard([hard],c,1,'2026-12-06',now+600000);
+ assert.equal(reviewDue([hard,again],c,now+600000),false);
+ const easy=reviewCard([hard],c,3,'2026-12-06',now+600001);
+ assert.equal(easy.dueAt,undefined);assert.equal(easy.next,'2026-12-09');
+ assert.equal(reviewDue([hard,easy],c,now+1200000),false);
+ const legacy={type:'review',ref:c.id,grade:1,level:0,at:now,next:'2026-12-07'};
+ assert.equal(reviewDue([legacy],c,now+600000),false);
+ assert.equal(reviewDue([legacy],c,Date.parse('2026-12-06T21:00:00Z')),true);
+ const daytime=reviewCard([],c,1,day,Date.parse('2026-12-05T10:00:00Z'));
+ assert.equal(daytime.next,day);assert.equal(reviewDue([daytime],c,daytime.dueAt-1),false);
+ assert.equal(reviewDue([daytime],c,daytime.dueAt),true);
 });

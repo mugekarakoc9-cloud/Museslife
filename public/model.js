@@ -27,12 +27,17 @@ export function dayStats(items,day) {
   return {planned:plan.length,done:plan.filter(r=>checked(items,r,day)).length,focus:logs.filter(r=>r.kind==='Odak').reduce((a,r)=>a+Number(r.amount||0),0)};
 }
 export function reviewState(items,card) {
-  const last=items.filter(r=>r.type==='review'&&r.ref===card.id).sort((a,b)=>b.at-a.at)[0];
-  return {level:last?.level||0,next:last?.next||card.date,reviewed:Boolean(last),grade:last?.grade??(last?.level===0?1:null)};
+  const last=items.filter(r=>r.type==='review'&&r.ref===card.id&&!r.deleted).sort((a,b)=>b.at-a.at)[0];
+  return {level:last?.level||0,next:last?.next||card.date,reviewed:Boolean(last),grade:last?.grade??(last?.level===0?1:null),...(Number.isFinite(last?.dueAt)?{dueAt:last.dueAt}:{})};
 }
-export function reviewCard(items,card,grade,day) {
+export function reviewDue(items,card,now=Date.now()){
+  const state=reviewState(items,card);
+  return Number.isFinite(state.dueAt)?state.dueAt<=now:state.next<=dateKey(new Date(now));
+}
+export function reviewCard(items,card,grade,day,now=Date.now()) {
   const level=grade===1 ? 0 : Math.min(7,Math.max(1,reviewState(items,card).level+(grade===3?2:1)));
-  return {type:'review',ref:card.id,date:day,at:Date.now(),grade,level,next:shift(day,[1,1,3,7,14,30,60,90][level])};
+  const dueAt=grade===1?now+600000:null;
+  return {type:'review',ref:card.id,date:day,at:now,grade,level,next:dueAt!==null?dateKey(new Date(dueAt)):shift(day,[1,1,3,7,14,30,60,90][level]),...(dueAt!==null?{dueAt}:{})};
 }
 export const normalize = s => s.toLocaleLowerCase('en').normalize('NFKC').replace(/[^\p{L}\p{N} ]/gu,' ').trim().replace(/\s+/g,' ');
 export function duration(start,end){return (timeMin(end)-timeMin(start)+1440)%1440;}

@@ -2,7 +2,7 @@ import {advancePeriod} from './calendar.js';
 import {archive,sourceTree,readArchived} from './collection.js';
 import {reader,workouts,program} from './activities.js';
 import * as db from './data.js';
-import {dateKey,timeKey,shift,checked,types,habitAmount} from './model.js';
+import {dateKey,timeKey,shift,checked,types,habitAmount,reviewDue} from './model.js';
 import {icon,esc,sections,btn,modal,close,toast} from './ui.js';
 import {state,view,catalog} from './views.js';
 import {editor,openFile} from './forms.js';
@@ -108,7 +108,9 @@ async function action(b){
 }
 document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(b)action(b).catch(err=>toast(err.message));if(dialog.open&&e.target.closest('a.nav'))close();});
 document.addEventListener('change',e=>{if(e.target.id==='agenda-date'&&e.target.value){state.day=e.target.value;paint();}if(e.target.id==='theme'){document.body.dataset.theme=e.target.value;localStorage.setItem('ml-theme',e.target.value);}if(e.target.id==='sounds')localStorage.setItem('ml-sound',e.target.checked?'on':'off');});
-dialog.addEventListener('close',cleanStudy);
+dialog.addEventListener('close',()=>{cleanStudy();refreshSrsCount();});
+function refreshSrsCount(){const el=document.querySelector('#srs-due-count');if(!el)return;const rows=db.all(),now=Date.now();el.textContent=String(rows.filter(c=>c.type==='card'&&(!state.deck||(c.deck||'Genel')===state.deck)&&reviewDue(rows,c,now)).length);}
+setInterval(refreshSrsCount,5000);document.addEventListener('visibilitychange',refreshSrsCount);
 let drag=null;
 main.addEventListener('pointerdown',e=>{
   const handle=e.target.closest('.drag');if(!handle||e.button!==0)return;e.preventDefault();handle.setPointerCapture(e.pointerId);drag={id:handle.dataset.id,x:e.clientX,y:e.clientY,handle,pointer:e.pointerId};
