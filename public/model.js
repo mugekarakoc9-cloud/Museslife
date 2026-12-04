@@ -28,11 +28,11 @@ export function dayStats(items,day) {
 }
 export function reviewState(items,card) {
   const last=items.filter(r=>r.type==='review'&&r.ref===card.id).sort((a,b)=>b.at-a.at)[0];
-  return {level:last?.level||0,next:last?.next||card.date};
+  return {level:last?.level||0,next:last?.next||card.date,reviewed:Boolean(last),grade:last?.grade??(last?.level===0?1:null)};
 }
 export function reviewCard(items,card,grade,day) {
   const level=grade===1 ? 0 : Math.min(7,Math.max(1,reviewState(items,card).level+(grade===3?2:1)));
-  return {type:'review',ref:card.id,date:day,at:Date.now(),level,next:shift(day,[1,1,3,7,14,30,60,90][level])};
+  return {type:'review',ref:card.id,date:day,at:Date.now(),grade,level,next:shift(day,[1,1,3,7,14,30,60,90][level])};
 }
 export const normalize = s => s.toLocaleLowerCase('en').normalize('NFKC').replace(/[^\p{L}\p{N} ]/gu,' ').trim().replace(/\s+/g,' ');
 export function duration(start,end){return (timeMin(end)-timeMin(start)+1440)%1440;}
