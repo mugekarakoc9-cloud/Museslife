@@ -27,9 +27,16 @@ function today(){
   return '<section class="hero"><div class="copy"><div class="eyebrow">'+esc(pretty(d,{weekday:'long'}))+'</div><h1>Bugün</h1><p class="subtitle">'+esc(pretty(d,{day:'numeric',month:'long',year:'numeric'}))+'</p></div><div class="hero-art" aria-hidden="true">'+Array.from({length:6},(_,i)=>'<i style="--n:'+i+'"></i>').join('')+'</div></section><div class="metrics">'+metric('Tamamlanan',s.done+' / '+s.planned,'check',0)+metric('Odak süresi',s.focus+' dk','clock',1)+metric('Alışkanlık',rows.filter(r=>r.type==='habit').length,'habits',2)+metric('Uyku',sleepLabel(sleepDayMinutes(all(),d)),'clock',1)+'</div><div class="two">'+panel('Günün planı',list(rows,d),add('task','Görev ekle'))+panel('Odak zamanı',(next?'<p class="subtitle">Sıradaki görev</p><h3>'+esc(next.title)+'</h3>':'')+'<p id="focus" class="display" style="font-size:2.4rem;margin:12px 0">25:00</p><div class="tools">'+btn(state.timer?'Odak oturumu':'Odaklan','focus','clock')+btn('Ajandayı aç','goto','agenda','soft','data-page="agenda"')+'</div>')+'</div>';
 }
 function pinBits(r){return '<span class="emoji">'+esc(r.emoji||'')+'</span>'+(r.file?'<img data-file="'+esc(r.file.id)+'" alt="Ajanda görseli">':'');}
+function focusCaption(r){
+  if(r.type!=='log'||r.kind!=='Odak')return '';
+  const task=get(r.focusTask),source=get(r.focusSource);
+  const t=[task&&!task.deleted?task.title:r.focusTaskTitle,r.focusSubTitle].filter(Boolean).join(' › ');
+  const s=[source&&!source.deleted?source.title:r.focusSourceTitle,r.focusUnitTitle].filter(Boolean).join(' › ');
+  return '<small style="display:block">'+esc([t,s].filter(Boolean).join(' · ')||'Görev / kaynak bağla')+'</small>';
+}
 function entry(r,d){
   const decorations=all().filter(x=>x.type==='pin'&&x.ref===r.id);
-  return '<div class="planitem" data-entry="'+esc(r.id)+'">'+(['task','pin'].includes(r.type)?ib('Taşımak için sürükle','drag','drag',attr(r)).replace('class="icon"','class="icon drag"'):'')+(r.type==='task'||r.type==='habit'?tick(r,d):'')+(r.type==='pin'?pinBits(r):'')+'<button class="titlebtn" data-act="edit" '+attr(r)+'><strong>'+esc(r.title||names[r.type]||r.kind)+'</strong> <small>'+esc(r.time||'')+(r.duration?' · '+r.duration+' dk':'')+'</small></button>'+decorations.map(p=>'<button data-act="edit" '+attr(p)+' aria-label="Görev süsünü düzenle">'+pinBits(p)+'</button>').join('')+'</div>';
+  return '<div class="planitem" data-entry="'+esc(r.id)+'">'+(['task','pin'].includes(r.type)?ib('Taşımak için sürükle','drag','drag',attr(r)).replace('class="icon"','class="icon drag"'):'')+(r.type==='task'||r.type==='habit'?tick(r,d):'')+(r.type==='pin'?pinBits(r):'')+'<button class="titlebtn" data-act="edit" '+attr(r)+'><strong>'+esc(r.title||names[r.type]||r.kind)+'</strong> <small>'+esc(r.time||'')+(r.duration?' · '+r.duration+' dk':r.type==='log'&&r.kind==='Odak'?' · '+Number(r.amount||0)+' dk':'')+'</small>'+focusCaption(r)+'</button>'+decorations.map(p=>'<button data-act="edit" '+attr(p)+' aria-label="Görev süsünü düzenle">'+pinBits(p)+'</button>').join('')+'</div>';
 }
 function agenda(){
   const d=state.day,rows=all().flatMap(r=>{const sleep=sleepSlice(r,d);if(sleep)return [{...r,...sleep,title:'☾ '+r.title}];if(r.type==='log'&&r.kind==='Uyku')return [];return due(r,d)&&(['task','habit'].includes(r.type)||r.type==='pin'&&!r.ref||r.type==='log'&&r.time)?[r]:[];});
