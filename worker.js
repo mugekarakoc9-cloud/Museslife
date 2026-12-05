@@ -101,11 +101,16 @@ export async function api(req,env){
   if(path==='/api/me')return json({profile:s.profile});
   const prefix='profiles/'+s.profile+'/data/';
 
+  // Shared server-side Azure credentials. Support the existing runtime secret name muses.
+  const azureKey=env.AZURE_SPEECH_KEY||env.muses;
+  const azureRegion=env.AZURE_SPEECH_REGION||(env.muses?'eastus':'');
   if(path==='/api/azure/status'&&req.method==='GET'&&s.profile==='1'){
-    return json({configured:Boolean(env.AZURE_SPEECH_KEY&&/^[a-z0-9]+$/.test(env.AZURE_SPEECH_REGION||''))});
+    const configured=Boolean(azureKey&&/^[a-z0-9]+$/.test(azureRegion||''));
+    if(!configured||url.searchParams.get('verify')!=='1')return json({configured});
+    try{const resp=await fetch('https://'+azureRegion+'.api.cognitive.microsoft.com/sts/v1.0/issueToken',{method:'POST',headers:{'Ocp-Apim-Subscription-Key':azureKey},body:''});return json({configured,verified:resp.ok,region:azureRegion,status:resp.status});}catch{return json({configured,verified:false,error:'Azure bağlantısı kurulamadı.'});}
   }
   if(path==='/api/azure/recognize'&&req.method==='POST'&&s.profile==='1'){
-    const region=env.AZURE_SPEECH_REGION,key=env.AZURE_SPEECH_KEY;
+    const region=azureRegion,key=azureKey;
     const lang=url.searchParams.get('lang')==='tr-TR'?'tr-TR':'en-US',body=await req.arrayBuffer();
     if(body.byteLength<3244||body.byteLength>960044||!/^audio\/wav(;|$)/i.test(req.headers.get('content-type')||''))return json({error:'Kısa WAV kaydı gerekli.'},400);
     const v=new DataView(body);
@@ -118,7 +123,7 @@ export async function api(req,env){
     return json({text,locale:lang,engine:'azure-recognition'});
   }
   if(path==='/api/azure/assess'&&req.method==='POST'&&s.profile==='1'){
-    const region=env.AZURE_SPEECH_REGION,key=env.AZURE_SPEECH_KEY;
+    const region=azureRegion,key=azureKey;
     if(!key||!region||!/^[a-z0-9]+$/.test(region))return json({error:'Azure Speech henüz yapılandırılmadı.'},503);
     const text=(url.searchParams.get('text')||'').trim(),prosody=url.searchParams.get('prosody')!=='0';
     if(!text||text.length>500||!/^audio\/wav(;|$)/i.test(req.headers.get('content-type')||''))return json({error:'En fazla 500 karakterlik İngilizce metin ve WAV kaydı gerekli.'},400);
