@@ -105,7 +105,7 @@ async function action(b){
     case 'openfile':await openFile(r);break;
     case 'deck':state.deck=b.dataset.deck;paint();break;
     case 'personal-listening':personalListening(paint);break;
-    case 'study':if(b.dataset.mode==='Eşleştirme'){(await import('./match.js')).matching(state.deck,paint);break;}startStudy(state.deck,b.dataset.mode,paint);break;
+    case 'study':if(b.dataset.mode==='Telaffuz'&&db.who()==='1'){(await import('./pron-studio.js')).openStudio(state.deck?'Flashcard · '+state.deck:'');break;}if(b.dataset.mode==='Eşleştirme'){(await import('./match.js')).matching(state.deck,paint);break;}startStudy(state.deck,b.dataset.mode,paint);break;
     case 'import':importData();break;case 'export':exportData();break;
     case 'update':{const reg=await navigator.serviceWorker?.getRegistration();if(reg){await reg.update();toast('Güncelleme denetlendi.');}else toast('Bu tarayıcıda çevrimdışı kurulum etkin değil.');break;}
   }
