@@ -2,6 +2,7 @@ name = "museslife"
 main = "dist/worker.mjs"
 compatibility_date = "2025-11-01"
 workers_dev = true
+keep_vars = true
 [[r2_buckets]]
 binding = "PRIVATE"
 bucket_name = "museslife-private"
