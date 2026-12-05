@@ -39,7 +39,7 @@ async function recognize(lang,report,button,valid,onResult){
 }
 export function bindVoice(host,{lang='en-US',onAnswer,canStart=()=>true,customStart=null,customStop=null,waitAudio=null,auto=true}={}){
  releaseVoice();const owner=who(),button=host.querySelector('[data-study-mic]'),report=host.querySelector('[data-study-heard]'),setting=host.querySelector('[data-voice-setting]');if(!button||!report)return;
- let disposed=false,timer,attempt=0,running=false;const dialog=host.closest('dialog');const valid=()=>!disposed&&host.isConnected&&(!dialog||dialog.open)&&who()===owner&&!document.hidden&&canStart();
+ let disposed=false,timer,attempt=0,running=false;const events=new AbortController();const dialog=host.closest('dialog');const valid=()=>!disposed&&host.isConnected&&(!dialog||dialog.open)&&who()===owner&&!document.hidden&&canStart();
  const stop=()=>{attempt++;clearTimeout(timer);stopVoice();customStop?.();running=false;setButton(button,false);};
  const start=async(manual=false)=>{if(!valid())return;if(running||active){stop();report.textContent='Dinleme durduruldu.';return;}const ticket=++attempt;running=true;
  try{if(waitAudio){await waitAudio();if(ticket!==attempt||!valid())return;}else if(!manual){while(window.speechSynthesis?.speaking&&valid()&&ticket===attempt)await new Promise(r=>setTimeout(r,100));}
@@ -48,17 +48,17 @@ export function bindVoice(host,{lang='en-US',onAnswer,canStart=()=>true,customSt
  await recognize(lang,report,button,valid,async text=>{running=false;await onAnswer?.(text);});
  }catch(e){report.textContent=e.message;}finally{running=false;}};
  const schedule=()=>{clearTimeout(timer);timer=setTimeout(()=>{if(valid()&&voiceEnabled())void start();},250);};
- const toggle=()=>{if(running||active||button.getAttribute('aria-pressed')==='true'){stop();report.textContent='Dinleme durduruldu.';}else void start(true);};
- button.addEventListener('pointerdown',e=>{e.preventDefault();e.stopPropagation();},{passive:false});
- button.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();toggle();});
+ const toggle=()=>{if(!valid())return;if(running||active||button.getAttribute('aria-pressed')==='true'){setting.checked=false;localStorage.setItem(key(),'off');stop();report.textContent='Dinleme durduruldu.';}else{setting.checked=true;localStorage.setItem(key(),'on');void start(true);}};
+ button.addEventListener('pointerdown',e=>{e.preventDefault();e.stopPropagation();},{passive:false,signal:events.signal});
+ button.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();toggle();},{signal:events.signal});
  setting.onchange=()=>{localStorage.setItem(key(),setting.checked?'on':'off');if(setting.checked)void start(true);else stop();};
  const observer=new MutationObserver(()=>{if(!host.isConnected||dialog&&!dialog.open){if(session?.host===host)releaseVoice();}});observer.observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['open']});
- session={host,toggle,stop,dispose(){disposed=true;observer.disconnect();stop();}};
+ session={host,toggle,stop,dispose(){disposed=true;events.abort();observer.disconnect();stop();}};
  if(auto&&voiceEnabled())schedule();
  return {stop,schedule,start};
 }
 if(typeof document!=='undefined'){
  document.addEventListener('change',e=>{if(e.target.matches?.('[data-voice-setting]'))localStorage.setItem(key(),e.target.checked?'on':'off');});
- document.addEventListener('keydown',e=>{if(!session||e.repeat||e.isComposing||e.ctrlKey||e.metaKey||e.altKey||e.key.toLowerCase()!=='p')return;if(e.target.closest?.('input:not([type=checkbox]),textarea,[contenteditable=true]')&&e.target.value)return;e.preventDefault();e.stopImmediatePropagation();session.toggle();},true);
+ document.addEventListener('keydown',e=>{if(!session||e.repeat||e.isComposing||e.ctrlKey||e.metaKey||e.altKey||e.key.toLowerCase()!=='p')return;if(e.target.closest?.('input:not([type=checkbox]),textarea,[contenteditable=true]')&&!e.shiftKey&&(!voiceEnabled()||e.target.value))return;e.preventDefault();e.stopImmediatePropagation();session.toggle();},true);
  document.addEventListener('visibilitychange',()=>{if(document.hidden)session?.stop();});window.addEventListener('pagehide',releaseVoice);
 }

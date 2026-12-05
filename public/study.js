@@ -131,7 +131,7 @@ function enableListeningNext(container,advance){
 
 export function startStudy(deck,mode,onEnd){
   const cards=all().filter(c=>c.type==='card'&&(!deck||(c.deck||'Genel')===deck)),queue=shuffled(mode==='Tekrar'?cards.filter(c=>reviewDue(all(),c)):cards);
-  let index=0,azureAuto=false,azureProsody=false,azureAdvance;
+  let index=0,azureProsody=false,azureAdvance;
   function draw(){
     clearTimeout(azureAdvance);
     cleanStudy();
@@ -141,14 +141,11 @@ export function startStudy(deck,mode,onEnd){
     }
     if(index>=queue.length){modal('Oturum tamamlandı','<p class="subtitle">'+(index?index+' kart çalışıldı.':'Bugün tekrar edilecek kart yok.')+'</p>'+btn('Kapat','close'));onEnd();return;}
     const c=queue[index],opts=shuffled([...new Set([c.body,...shuffled(cards.filter(x=>x.id!==c.id)).map(x=>x.body)])].slice(0,4));
-    modal(mode,'<div class="study">'+voiceToolbar()+'<small>'+esc(deck||'Tüm listeler')+' · '+(index+1)+' / '+queue.length+'</small><strong>'+esc(mode==='Dinleme'?'Dinle ve yaz':c.title)+(!['Dinleme','Telaffuz','Tekrar'].includes(mode)?miniMic(c):'')+(mode==='Tekrar'&&who()==='1'&&!(c.lang||'en').startsWith('tr')?'<button type="button" data-act="azure-mic" class="icon" aria-label="Telaffuzu puanla" title="Telaffuzu puanla" style="display:inline-grid;place-items:center;width:44px;height:44px;vertical-align:middle">'+icon('mic',14)+'</button>':'')+'</strong><div class="tools">'+btn('Dinle','voice','sound')+(who()&&!(c.lang||'en').startsWith('tr')?btn('Buluttan dinle','cloud-voice','sound'):'')+(mode==='Telaffuz'?(who()==='1'&&!(c.lang||'en').startsWith('tr')?btn('Azure ile konuş','azure-mic','mic')+btn('Cihazla tanı','mic'):btn('Telaffuzu dene','mic','mic'))+btn('Ses kaydı','record'):'')+'</div><div id="answer" style="margin:16px 0">'+(['Yazma','Dinleme'].includes(mode)?'<form id="typed" class="form"><label>'+ (mode==='Dinleme'?'Duyduğun kelime':'Arka yüzdeki yanıt')+'<input name="answer" autocomplete="off" required></label><button class="soft">Kontrol et</button></form>':mode==='Test'&&opts.length>1?'<div class="tools">'+opts.map(v=>btn(v,'choice','','soft','data-answer="'+esc(v)+'"')).join('')+'</div>':btn('Yanıtı göster','reveal'))+'</div>'+(['Telaffuz','Tekrar'].includes(mode)&&who()==='1'&&!(c.lang||'en').startsWith('tr')?'<div class="form"><label><input id="azure-auto" type="checkbox" '+(azureAuto?'checked':'')+'> '+(mode==='Telaffuz'?'Otomatik dinle ve 2,5 sn sonra sonraki karta geç':'Kart açılınca otomatik telaffuz değerlendir')+'</label><label><input id="azure-prosody" type="checkbox" '+(azureProsody?'checked':'')+'> Vurgu ve tonlama (ek ücret olabilir)</label></div>':'')+'<div id="heard" role="status"></div><div id="grade" class="tools"></div></div>');
+    modal(mode,'<div class="study">'+voiceToolbar()+'<small>'+esc(deck||'Tüm listeler')+' · '+(index+1)+' / '+queue.length+'</small><strong>'+esc(mode==='Dinleme'?'Dinle ve yaz':c.title)+(mode==='Tekrar'?miniMic(c):'')+'</strong><div class="tools">'+btn('Dinle','voice','sound')+(who()&&!(c.lang||'en').startsWith('tr')?btn('Buluttan dinle','cloud-voice','sound'):'')+'</div><div id="answer" style="margin:16px 0">'+(['Yazma','Dinleme'].includes(mode)?'<form id="typed" class="form"><label>'+ (mode==='Dinleme'?'Duyduğun kelime':'Arka yüzdeki yanıt')+'<input name="answer" autocomplete="off" required></label><button class="soft">Kontrol et</button></form>':mode==='Test'&&opts.length>1?'<div class="tools">'+opts.map(v=>btn(v,'choice','','soft','data-answer="'+esc(v)+'"')).join('')+'</div>':btn('Yanıtı göster','reveal'))+'</div>'+(mode==='Telaffuz'&&who()==='1'&&!(c.lang||'en').startsWith('tr')?'<div class="form"><label><input id="azure-prosody" type="checkbox" '+(azureProsody?'checked':'')+'> Vurgu ve tonlama (ek ücret olabilir)</label></div>':'')+'<div id="heard" role="status"></div><div id="grade" class="tools"></div></div>');
     const container=document.querySelector('.study'),answer=container.querySelector('#answer'),grade=container.querySelector('#grade');
     let advancing=false,voiceControl,answered=false,voiceSubmitted=false;
-    const azureButton=container.querySelector('[data-act="azure-mic"]'),auto=container.querySelector('#azure-auto'),prosody=container.querySelector('#azure-prosody');
-    const startAzure=()=>azureAttempt(c,container.querySelector('#heard'),azureButton,{prosody:azureProsody,compact:mode==='Tekrar',isActive:()=>container.isConnected&&container.closest('dialog')?.open&&!advancing,onResult:()=>{if(azureAuto&&mode==='Telaffuz')azureAdvance=setTimeout(()=>{if(azureAuto)advance();},2500);}}).catch(e=>{azureAuto=false;if(auto)auto.checked=false;toast(e.message);});
-    if(auto)auto.onchange=()=>{azureAuto=auto.checked;if(!azureAuto){clearTimeout(azureAdvance);stopAzure();}else startAzure();};
+    const prosody=container.querySelector('#azure-prosody');
     if(prosody)prosody.onchange=()=>{azureProsody=prosody.checked;};
-    if(azureAuto&&azureButton)setTimeout(()=>{if(container.isConnected&&container.closest('dialog')?.open)startAzure();},150);
     function advance(){if(advancing||!container.isConnected||!container.closest('dialog')?.open)return;advancing=true;index++;draw();}
     function reveal(correct=null,submitted='',analysis=null){
       answered=true;voiceControl?.stop();
@@ -160,16 +157,16 @@ export function startStudy(deck,mode,onEnd){
       if(mode==='Dinleme'&&correct!==null)enableListeningNext(container,advance);
     }
     container.onclick=async e=>{const b=e.target.closest('button');if(!b)return;
-      try{switch(b.dataset.act){case 'voice':stopAzure();speak(c.title,c.lang);break;case 'cloud-voice':{stopAzure();
+      try{switch(b.dataset.act){case 'voice':voiceControl?.stop();stopAzure();speak(c.title,c.lang);break;case 'cloud-voice':{voiceControl?.stop();stopAzure();
       const active=run;b.disabled=true;try{const resp=await fetch('/api/voice',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:c.title})});if(!resp.ok)throw Error('Bulut sesi çalınamadı.');const blob=await resp.blob();if(run!==active)break;voiceAudio?.pause();if(voiceUrl)URL.revokeObjectURL(voiceUrl);voiceUrl=URL.createObjectURL(blob);voiceAudio=new Audio(voiceUrl);await voiceAudio.play();}finally{b.disabled=false;}break;}
-      case 'azure-mic':clearTimeout(azureAdvance);await startAzure();break;case 'mic':azureAuto=false;if(auto)auto.checked=false;clearTimeout(azureAdvance);stopAzure();await record(c,container.querySelector('#heard'),b);break;case 'record':azureAuto=false;if(auto)auto.checked=false;clearTimeout(azureAdvance);stopAzure();await recordAudio(container.querySelector('#heard'),b,run,c);break;case 'choice':reveal(b.dataset.answer===c.body);break;case 'reveal':reveal();break;case 'study-next':b.disabled=true;advance();break;case 'grade':{grade.querySelectorAll('button').forEach(x=>x.disabled=true);await change([{id:crypto.randomUUID(),...reviewCard(all(),c,Number(b.dataset.grade),dateKey())}]);index++;draw();break;}}}catch(err){toast(err.message);grade.querySelectorAll('button').forEach(x=>x.disabled=false);}
+      case 'choice':reveal(b.dataset.answer===c.body);break;case 'reveal':reveal();break;case 'study-next':b.disabled=true;advance();break;case 'grade':{grade.querySelectorAll('button').forEach(x=>x.disabled=true);await change([{id:crypto.randomUUID(),...reviewCard(all(),c,Number(b.dataset.grade),dateKey())}]);index++;draw();break;}}}catch(err){toast(err.message);grade.querySelectorAll('button').forEach(x=>x.disabled=false);}
     };
     const typed=container.querySelector('#typed');
     if(typed){
       const input=typed.elements.answer,submit=typed.querySelector('button');input.focus();
       let saved=false;
       typed.onsubmit=async e=>{
-        e.preventDefault();if(input.disabled||saved)return;
+        e.preventDefault();if(input.disabled||saved)return;voiceControl?.stop();
         const submitted=input.value.trim();if(!submitted)return;
         const correct=voiceSubmitted?voiceMatches(submitted,mode==='Dinleme'?c.title:c.body,mode==='Dinleme'?(c.lang||'en-US'):((c.lang||'en-US').startsWith('tr')?'en-US':'tr-TR')):normalize(submitted)===normalize(mode==='Dinleme'?c.title:c.body);
         const active=run,owner=who();input.disabled=true;submit.disabled=true;
@@ -184,7 +181,7 @@ export function startStudy(deck,mode,onEnd){
           records.push({id:crypto.randomUUID(),...reviewCard(all(),c,correct?3:1,dateKey()),mode,correct});
           await change(records);
           saved=true;
-          if(run===active){reveal(correct,submitted,analysis);if(voiceSubmitted&&voiceEnabled())azureAdvance=setTimeout(advance,2500);}
+          if(run===active){reveal(correct,submitted,analysis);if(voiceSubmitted&&voiceEnabled())azureAdvance=setTimeout(()=>{if(voiceEnabled())advance();},2500);}
         }catch(err){
           if(run===active){toast('Çalışma kaydedilemedi: '+err.message);if(!saved){input.disabled=false;submit.disabled=false;input.focus();}}
         }
@@ -193,14 +190,14 @@ export function startStudy(deck,mode,onEnd){
     const targetLang=(c.lang||'en-US').startsWith('tr')?'tr-TR':'en-US';
     const answerLang=mode==='Dinleme'||mode==='Telaffuz'?targetLang:targetLang==='tr-TR'?'en-US':'tr-TR';
     voiceControl=bindVoice(container,{lang:answerLang,canStart:()=>!advancing&&!answered,
-      customStart:mode==='Telaffuz'&&who()==='1'&&targetLang==='en-US'?(b,report)=>azureAttempt(c,report,b,{compact:true,prosody:azureProsody,isActive:()=>container.isConnected&&container.closest('dialog')?.open&&!advancing,onResult:()=>{if(voiceEnabled())azureAdvance=setTimeout(advance,2500);}}):null,
+      customStart:mode==='Telaffuz'&&who()==='1'&&targetLang==='en-US'?(b,report)=>azureAttempt(c,report,b,{compact:true,prosody:azureProsody,isActive:()=>container.isConnected&&container.closest('dialog')?.open&&!advancing,onResult:()=>{if(voiceEnabled())azureAdvance=setTimeout(()=>{if(voiceEnabled())advance();},2500);}}):null,
       customStop:mode==='Telaffuz'?stopAzure:null,
       waitAudio:mode==='Dinleme'?async()=>{if(!window.speechSynthesis)return;const u=new SpeechSynthesisUtterance(c.title);u.lang=targetLang;await new Promise(resolve=>{u.onend=u.onerror=resolve;setTimeout(resolve,12000);speechSynthesis.speak(u);});}:null,
       onAnswer:async text=>{
         if(typed){voiceSubmitted=true;typed.elements.answer.value=text;typed.requestSubmit();return;}
         if(answered||advancing)return;answered=true;
         const expected=mode==='Telaffuz'?c.title:c.body,correct=voiceMatches(text,expected,answerLang);
-        try{await change([{id:crypto.randomUUID(),...reviewCard(all(),c,correct?3:1,dateKey()),mode,correct}]);if(!container.isConnected)return;reveal(correct,text);grade.innerHTML='<small>'+esc(text)+' · '+(correct?'Doğru':'Tekrar çalış')+'</small>'+btn('Sonraki','study-next');if(voiceEnabled())azureAdvance=setTimeout(advance,2500);}catch(err){answered=false;toast(err.message);}
+        try{await change([{id:crypto.randomUUID(),...reviewCard(all(),c,correct?3:1,dateKey()),mode,correct}]);if(!container.isConnected)return;reveal(correct,text);grade.innerHTML='<small>'+esc(text)+' · '+(correct?'Doğru':'Tekrar çalış')+'</small>'+btn('Sonraki','study-next');if(voiceEnabled())azureAdvance=setTimeout(()=>{if(voiceEnabled())advance();},2500);}catch(err){answered=false;toast(err.message);}
       }});
   }
   draw();
@@ -210,13 +207,13 @@ export function personalListening(onEnd){
  const pairs=shuffled(confusionPairs(all()).filter(p=>p.kind==='contrast'&&p.edits?.length>0)),queue=shuffled(pairs.flatMap(p=>[{p,target:p.expected},{p,target:p.answer}]));let index=0;
  function draw(){cleanStudy();if(index>=queue.length){modal('Ses ayırt etme','<p class="subtitle">'+(index?index+' soru tamamlandı.':'Henüz sözlükte doğrulanmış ses farkı yok. Dinleme çalışmasındaki hatalar burada birikir.')+'</p>'+btn('Kapat','close'));onEnd();return;}
   const {p,target}=queue[index],words=shuffled([p.expected,p.answer]),active=run;
-  modal('Kişisel benzer sesler','<div class="study"><small>'+ (index+1)+' / '+queue.length+'</small><h2>Hangisini duydun?</h2><div class="tools">'+btn('Sesi dinle','personal-replay','sound')+'</div><div id="personal-options" class="tools">'+words.map((w,i)=>btn(w,'personal-choice','','soft','data-choice="'+i+'"')).join('')+'</div><div id="personal-feedback" role="status"></div></div>');
-  const el=document.querySelector('.study'),feedback=el.querySelector('#personal-feedback');let busy=false,answered=false;
+  modal('Kişisel benzer sesler','<div class="study">'+voiceToolbar()+'<small>'+ (index+1)+' / '+queue.length+'</small><h2>Hangisini duydun?</h2><div class="tools">'+btn('Sesi dinle','personal-replay','sound')+'</div><div id="personal-options" class="tools">'+words.map((w,i)=>btn(w,'personal-choice','','soft','data-choice="'+i+'"')).join('')+'</div><div id="personal-feedback" role="status"></div></div>');
+  const el=document.querySelector('.study'),feedback=el.querySelector('#personal-feedback');let busy=false,answered=false,voiceControl,spoken=false;
   el.onclick=async e=>{const b=e.target.closest('button');if(!b)return;switch(b.dataset.act){
-   case 'personal-replay':speak(target,p.lang);break;
+   case 'personal-replay':voiceControl?.stop();speak(target,p.lang);break;
    case 'personal-example':speak(words[Number(b.dataset.choice)],p.lang);break;
    case 'personal-next':if(answered){index++;draw();}break;
-   case 'personal-choice':if(busy||answered)return;busy=true;const correct=words[Number(b.dataset.choice)]===target;try{await change([{id:crypto.randomUUID(),type:'listening-practice',pair:p.key,date:dateKey(),at:Date.now(),correct}]);if(run!==active)return;answered=true;tone(correct);el.querySelectorAll('[data-act="personal-choice"]').forEach(x=>x.disabled=true);feedback.innerHTML='<p><b>'+ (correct?'Doğru':'Doğru yanıt: '+esc(target))+'</b></p><p>'+esc(contrastLabel(p))+'</p><div class="tools">'+words.map((w,i)=>btn(w,'personal-example','sound','soft','data-choice="'+i+'"')).join('')+btn('Sonraki','personal-next')+'</div>';}catch(err){toast(err.message);}finally{busy=false;}break;
-  }};speak(target,p.lang);
+   case 'personal-choice':if(busy||answered)return;voiceControl?.stop();busy=true;const correct=words[Number(b.dataset.choice)]===target;try{await change([{id:crypto.randomUUID(),type:'listening-practice',pair:p.key,date:dateKey(),at:Date.now(),correct}]);if(run!==active)return;answered=true;tone(correct);el.querySelectorAll('[data-act="personal-choice"]').forEach(x=>x.disabled=true);feedback.innerHTML='<p><b>'+ (correct?'Doğru':'Doğru yanıt: '+esc(target))+'</b></p><p>'+esc(contrastLabel(p))+'</p><div class="tools">'+words.map((w,i)=>btn(w,'personal-example','sound','soft','data-choice="'+i+'"')).join('')+btn('Sonraki','personal-next')+'</div>';if(spoken&&voiceEnabled())setTimeout(()=>{if(el.isConnected&&el.closest('dialog')?.open&&voiceEnabled())el.querySelector('[data-act="personal-next"]')?.click();},2500);}catch(err){toast(err.message);}finally{busy=false;}break;
+  }};speak(target,p.lang);voiceControl=bindVoice(el,{lang:p.lang||'en-US',canStart:()=>!busy&&!answered,waitAudio:async()=>{while(window.speechSynthesis?.speaking&&el.isConnected)await new Promise(r=>setTimeout(r,100));},onAnswer:text=>{const i=words.findIndex(w=>voiceMatches(text,w,p.lang||'en-US'));if(i>=0){spoken=true;el.querySelector('[data-choice="'+i+'"]')?.click();}else{el.querySelector('[data-study-heard]').textContent='Yanıt seçeneklerde yok: '+text;}}});
  }draw();
 }

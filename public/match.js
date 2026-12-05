@@ -11,8 +11,8 @@ export function matching(deck,paint){
  const buttons=(side,list)=>'<div class="match-col">'+list.map(c=>'<button data-side="'+side+'" data-match="'+esc(c.id)+'">'+esc(side==='front'?c.title:c.body)+'</button>').join('')+'</div>';
  modal('Eşleştirme','<div id="match-voice">'+voiceToolbar()+'<small>Bir kelime seç ve karşılığını söyle veya iki kartı eşleştir.</small><div class="match-grid">'+buttons('front',group)+buttons('back',shuffle(group))+'</div><p id="match-status" role="status"></p></div>');
  const host=document.querySelector('.match-grid'),status=document.querySelector('#match-status');let chosen=null,count=0,busy=false,voiceControl;
- host.onclick=async e=>{const b=e.target.closest('[data-match]');if(!b||busy)return;if(chosen===b){chosen.classList.remove('selected');chosen=null;return;}
-  if(!chosen||chosen.dataset.side===b.dataset.side){chosen?.classList.remove('selected');chosen=b;chosen.classList.add('selected');setupVoice();return;}
+ host.onclick=async e=>{const b=e.target.closest('[data-match]');if(!b||busy)return;if(chosen===b){voiceControl?.stop();chosen.classList.remove('selected');chosen=null;return;}
+  if(!chosen||chosen.dataset.side===b.dataset.side){voiceControl?.stop();chosen?.classList.remove('selected');chosen=b;chosen.classList.add('selected');setupVoice();return;}
   voiceControl?.stop();const pair=chosen;chosen=null;pair.classList.remove('selected');const same=pair.dataset.match===b.dataset.match;const c=group.find(x=>x.id===(b.dataset.side==='front'?b:pair).dataset.match);
   busy=true;try{await change([{id:crypto.randomUUID(),...reviewCard(all(),c,same?2:1,dateKey())}]);tone(same);
    if(same){pair.disabled=b.disabled=true;status.textContent='Eşleşti.';count++;}else{status.textContent='Bu iki kart eşleşmiyor.';b.animate?.([{transform:'translateX(-3px)'},{transform:'translateX(3px)'},{transform:'none'}],160);}
