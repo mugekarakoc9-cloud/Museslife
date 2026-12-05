@@ -117,6 +117,8 @@ export function pronunciationLine(card,text){
 if(typeof document!=='undefined'){
  document.addEventListener('pointerdown',e=>{if(e.target.closest?.('[data-pron-text]'))e.stopPropagation();},true);
  document.addEventListener('click',e=>{
+  const history=e.target.closest?.('[data-pron-history]');if(history){e.preventDefault();e.stopPropagation();const out=history.parentElement.querySelector('[data-pron-history-output]');if(!out)return;if(!out.hidden){out.hidden=true;return;}out.innerHTML=historyMarkup(history.dataset.pronHistory)||'<small>Henüz telaffuz denemesi yok.</small>';out.hidden=false;out.querySelector('details')?.setAttribute('open','');return;}
+  const free=e.target.closest?.('[data-pron-free]');if(free){e.preventDefault();e.stopPropagation();const host=free.closest('[data-pron-studio]'),input=host.querySelector('textarea'),out=host.querySelector('[data-pron-output]'),target=input.value.trim();if(!target){out.textContent='Önce okumak istediğin İngilizce metni gir.';return;}const owner=who();azureAttempt({id:'custom-pronunciation',title:target},out,free,{compact:true,prosody:host.querySelector('[data-pron-prosody]').checked,isActive:()=>host.isConnected&&who()===owner&&!document.hidden}).catch(err=>{out.textContent=micError(err);});return;}
   const b=e.target.closest?.('[data-pron-text]');if(!b)return;
   e.preventDefault();e.stopPropagation();
   const parent=b.closest('.mini-pron').parentElement;
