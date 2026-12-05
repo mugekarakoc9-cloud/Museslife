@@ -4,7 +4,7 @@ import {dateKey} from './model.js';
 import {esc} from './ui.js';
 
 // Capture only while a pronunciation exercise is active. No raw audio is persisted.
-let current=null;
+let current=null,starting=false;
 export function stopAzure(){
  const active=current;if(!active)return;current=null;active.cancel();
 }
@@ -27,10 +27,12 @@ export function showAzure(report,result){
  report.innerHTML='<div class="form"><h3>Azure · Telaffuz değerlendirmesi</h3><p>Algılanan: '+esc(result.text||'')+'</p>'+scoreRow('Genel',s.pronunciation)+scoreRow('Doğruluk',s.accuracy)+scoreRow('Akıcılık',s.fluency)+scoreRow('Tamlık',s.completeness)+scoreRow('Vurgu ve tonlama',s.prosody)+(result.words||[]).map(w=>'<div class="item" style="display:block"><b>'+esc(w.word)+' '+(num(w.accuracy)===null?'':Math.round(w.accuracy)+'/100')+'</b>'+(w.error&&w.error!=='None'?'<small> · '+esc(names[w.error]||w.error)+'</small>':'')+(w.syllables?.length?'<div class="tools">'+w.syllables.map(p=>'<span style="padding:4px">'+esc(p.name)+' '+(num(p.accuracy)===null?'':Math.round(p.accuracy))+'</span>').join('')+'</div>':'')+(w.phonemes?.length?'<div class="tools" aria-label="Fonem puanları">'+w.phonemes.map(p=>'<span style="border:1px solid currentColor;border-radius:7px;padding:4px;color:'+(num(p.accuracy)===null?'inherit':p.accuracy<60?'#d94646':p.accuracy<80?'#c38620':'#24945d')+'">'+esc(p.name)+' '+(num(p.accuracy)===null?'':Math.round(p.accuracy))+'</span>').join('')+'</div>':'')+'</div>').join('')+'</div>';
 }
 export async function azureAttempt(card,report,button,{prosody=false,onResult=()=>{},isActive=()=>true}={}){
+ if(starting)return;
  if(current){stopAzure();return;}
  const owner=who();if(owner!=='1')throw Error('Azure yalnızca ana bulut profilinde kullanılabilir.');
  if(!navigator.mediaDevices?.getUserMedia||!window.AudioContext)throw Error('Bu cihazda mikrofon kaydı desteklenmiyor.');
- const status=await request('azure/status');
+ starting=true;button.disabled=true;
+ let status;try{status=await request('azure/status');}finally{starting=false;if(button.isConnected)button.disabled=false;}
  if(!isActive())return;
  if(!status.configured)throw Error('Azure henüz bağlı değil. Cloudflare Speech anahtarı ve bölgesi ayarlanmalı.');
  let mic,ctx,node,source,gain,timer,stopped=false,spoken=false,quiet=0,elapsed=0,chunks=[];
