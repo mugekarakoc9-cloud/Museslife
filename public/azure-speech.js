@@ -1,9 +1,9 @@
 
-import {change,who,all} from './data.js';
+import {change,who,all,storeFile,dropFile} from './data.js';
 import {dateKey} from './model.js';
 import {esc,icon} from './ui.js';
 
-// Capture only while a pronunciation exercise is active. No raw audio is persisted.
+// Capture only while an exercise is active; studio recordings may be saved to the user's profile.
 let current=null;
 export function stopAzure(){
  const active=current;if(!active)return;current=null;active.cancel();
@@ -45,7 +45,7 @@ export function showAzure(report,result,card=null){
  const monotone=words.some(w=>w.feedback?.flags?.includes('Monotone')||w.error==='Monotone');
  report.innerHTML='<div class="form" style="font-size:14px;line-height:1.5"><h3>Azure · Telaffuz değerlendirmesi</h3><div style="font-size:2rem;font-weight:700;color:'+color(s.pronunciation??s.accuracy)+'">'+score(s.pronunciation??s.accuracy)+'</div><p>Algılanan: '+esc(result.text||'')+'</p>'+scoreRow('Genel',s.pronunciation)+scoreRow('Doğruluk',s.accuracy)+scoreRow('Akıcılık',s.fluency)+scoreRow('Tamlık',s.completeness)+scoreRow('Vurgu, ritim ve tonlama',s.prosody)+(s.prosody==null?'<small>Bu denemede prosodi puanı dönmedi.</small>':'')+'<div><b>Ses ses analiz</b><p style="font-size:12px">Yeşil ≥ 80 · turuncu 60–79 · kırmızı 0–59</p>'+soundOverview+(!detail.length?'<p>Azure bu kayıtta fonem verisi döndürmedi; ses puanı uydurulmadı.</p>':'')+'</div>'+(focus?'<div><b>Nasıl düzeltebilirsin?</b>'+focus+'</div>':'')+(monotone?'<p>Tonlama: Azure monoton konuşma algıladı.</p>':'')+(weak.length?'<div><b>Öncelikle çalışılacak sesler</b>'+weak.map(p=>'<div>'+esc(p.word)+' · <b style="color:'+color(p.accuracy)+'">'+esc(p.name)+'</b> '+score(p.accuracy)+(p.candidates?.[0]?.name&&p.candidates[0].name!==p.name?' · olası söylenen ses: '+esc(p.candidates[0].name):'')+'</div>').join('')+'</div>':'')+words.map(w=>{const flags=[...new Set([w.error,...(w.feedback?.flags||[])])].filter(x=>x&&x!=='None'&&x!=='Monotone');return '<div class="item" style="display:block"><b>'+esc(w.word)+' · '+score(w.accuracy)+'</b>'+(flags.length?'<small style="display:block">'+flags.map(x=>esc(names[x]||x)).join(' · ')+'</small>':'')+(w.syllables?.length?'<small style="display:block">Heceler</small><div class="tools">'+w.syllables.map(p=>unit(p)).join('')+'</div>':'')+(w.phonemes?.length?'<small style="display:block">Fonemler (IPA)</small><div class="tools" aria-label="Fonem puanları">'+w.phonemes.map(p=>unit(p,true)).join('')+'</div>':'')+'</div>';}).join('')+'<small>Ses adayları Azure tahminidir; kesin ses tespiti değildir.'+(Number.isFinite(result.speechSeconds)?' · Konuşma süresi: '+result.speechSeconds.toFixed(1)+' sn':'')+'</small></div>';
 }
-export async function azureAttempt(card,report,button,{prosody=false,onResult=()=>{},onError=()=>{},isActive=()=>true,compact=false,recognize=false,lang='en-US',onAudio=()=>{},field=''}={}){
+export async function azureAttempt(card,report,button,{prosody=false,onResult=()=>{},onError=()=>{},isActive=()=>true,compact=false,recognize=false,lang='en-US',onAudio=()=>{},field='',saveAudio=false}={}){
  if(current){const same=current.button===button;if(same&&current.finish){current.finish();return;}stopAzure();if(same)return;}
  const owner=who();if(owner!=='1')throw Error('Azure yalnızca ana bulut profilinde kullanılabilir.');
  if(!recognize&&(!card?.title?.trim()||card.title.length>500))throw Error('1–500 karakterlik İngilizce metin gerekli.');
@@ -72,7 +72,7 @@ export async function azureAttempt(card,report,button,{prosody=false,onResult=()
    if(!response.ok)throw Error(result.error||'Azure değerlendirmesi alınamadı.');
    if(current!==active||!isActive()||who()!==owner)return;
    if(!recognize&&(result.engine!=='azure-pronunciation'||num(result.scores?.accuracy)===null))throw Error('Azure gerçek telaffuz puanı döndürmedi.');
-   if(recognize){report.textContent='Azure · Algılanan: '+result.text;}else{showAzure(report,result,card);try{await change([{id:crypto.randomUUID(),type:'pronunciation-attempt',ref:card.id,date:dateKey(),at:Date.now(),expected:card.title,field:field||card.field||'',...result}]);if(report.isConnected)report.insertAdjacentHTML('beforeend',historyMarkup(card.id,card.title));}catch(e){if(report.isConnected){const p=document.createElement('small');p.textContent='Puan alındı, kayıt eşitlenemedi: '+e.message;report.append(p);}}}
+   if(recognize){report.textContent='Azure · Algılanan: '+result.text;}else{showAzure(report,result,card);try{let audio=null;if(saveAudio){try{audio=await storeFile(new File([blob],'pronunciation.wav',{type:'audio/wav'}));}catch(e){const p=document.createElement('small');p.textContent='Ses kaydı saklanamadı: '+e.message;report.append(p);}}if(current!==active||!isActive()||who()!==owner){if(audio&&who()===owner)await dropFile(audio.id).catch(()=>{});return;}try{await change([{id:crypto.randomUUID(),type:'pronunciation-attempt',ref:card.id,date:dateKey(),at:Date.now(),expected:card.title,field:field||card.field||'',...result,...(audio?{audio}:{})}]);}catch(e){if(audio)await dropFile(audio.id).catch(()=>{});throw e;}if(report.isConnected)report.insertAdjacentHTML('beforeend',historyMarkup(card.id,card.title));}catch(e){if(report.isConnected){const p=document.createElement('small');p.textContent='Puan alındı, kayıt eşitlenemedi: '+e.message;report.append(p);}}}
    if(current===active&&isActive()&&who()===owner){await onResult(result);}
   }catch(e){if(current===active&&isActive()){report.textContent=micError(e);onError(e);}}
   finally{if(current===active)current=null;if(button.isConnected&&(!current||current.button!==button)){button.disabled=false;label('Tekrar konuş');}}
