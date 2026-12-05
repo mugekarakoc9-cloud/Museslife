@@ -107,7 +107,7 @@ function enableListeningNext(container,advance){
 
 export function startStudy(deck,mode,onEnd){
   const cards=all().filter(c=>c.type==='card'&&(!deck||(c.deck||'Genel')===deck)),queue=shuffled(mode==='Tekrar'?cards.filter(c=>reviewDue(all(),c)):cards);
-  let index=0,azureProsody=true,azureAdvance;
+  let index=0,azureProsody=false,azureAdvance;
   function draw(){
     clearTimeout(azureAdvance);
     cleanStudy();
@@ -117,11 +117,12 @@ export function startStudy(deck,mode,onEnd){
     }
     if(index>=queue.length){modal('Oturum tamamlandı','<p class="subtitle">'+(index?index+' kart çalışıldı.':'Bugün tekrar edilecek kart yok.')+'</p>'+btn('Kapat','close'));onEnd();return;}
     const c=queue[index],opts=shuffled([...new Set([c.body,...shuffled(cards.filter(x=>x.id!==c.id)).map(x=>x.body)])].slice(0,4));
-    modal(mode,'<div class="study">'+voiceToolbar(mode==='Telaffuz')+'<small>'+esc(deck||'Tüm listeler')+' · '+(index+1)+' / '+queue.length+'</small><strong>'+esc(mode==='Dinleme'?'Dinle ve yaz':c.title)+(!['Dinleme','Telaffuz'].includes(mode)?miniMic(c):'')+'</strong><div class="tools">'+btn('Dinle','voice','sound')+(who()&&!(c.lang||'en').startsWith('tr')?btn('Buluttan dinle','cloud-voice','sound'):'')+'</div><div id="answer" style="margin:16px 0">'+(['Yazma','Dinleme'].includes(mode)?'<form id="typed" class="form"><label>'+ (mode==='Dinleme'?'Duyduğun kelime':'Arka yüzdeki yanıt')+'<input name="answer" autocomplete="off" required></label><button class="soft">Kontrol et</button></form>':mode==='Test'&&opts.length>1?'<div class="tools">'+opts.map(v=>btn(v,'choice','','soft','data-answer="'+esc(v)+'"')).join('')+'</div>':btn('Yanıtı göster','reveal'))+'</div>'+(mode==='Telaffuz'&&who()==='1'&&!(c.lang||'en').startsWith('tr')?'<div class="form"><label><input id="azure-prosody" type="checkbox" '+(azureProsody?'checked':'')+'> Vurgu ve tonlama (ek ücret olabilir)</label></div>':'')+'<div id="heard" role="status"></div><div id="grade" class="tools"></div></div>');
+    modal(mode,'<div class="study">'+voiceToolbar(mode==='Telaffuz')+'<small>'+esc(deck||'Tüm listeler')+' · '+(index+1)+' / '+queue.length+'</small><strong>'+esc(mode==='Dinleme'?'Dinle ve yaz':c.title)+(!['Dinleme','Telaffuz'].includes(mode)?miniMic(c):'')+'</strong><div class="tools">'+btn('Dinle','voice','sound')+(who()&&!(c.lang||'en').startsWith('tr')?btn('Buluttan dinle','cloud-voice','sound'):'')+'</div><div id="answer" style="margin:16px 0">'+(['Yazma','Dinleme'].includes(mode)?'<form id="typed" class="form"><label>'+ (mode==='Dinleme'?'Duyduğun kelime':'Arka yüzdeki yanıt')+'<input name="answer" autocomplete="off" required></label><button class="soft">Kontrol et</button></form>':mode==='Test'&&opts.length>1?'<div class="tools">'+opts.map(v=>btn(v,'choice','','soft','data-answer="'+esc(v)+'"')).join('')+'</div>':btn('Yanıtı göster','reveal'))+'</div>'+(mode==='Telaffuz'&&who()==='1'&&!(c.lang||'en').startsWith('tr')?'<div class="form"><label><input id="azure-prosody" type="checkbox" '+(azureProsody?'checked':'')+'> Vurgu ve tonlama (ek ücret olabilir)</label><label><input id="azure-autonext" type="checkbox"> 2,5 saniye sonra otomatik sonraki kart</label></div>':'')+'<div id="heard" role="status"></div><div id="grade" class="tools"></div></div>');
     const container=document.querySelector('.study'),answer=container.querySelector('#answer'),grade=container.querySelector('#grade');
     let advancing=false,voiceControl,answered=false,voiceSubmitted=false;
     const prosody=container.querySelector('#azure-prosody');
     if(prosody)prosody.onchange=()=>{azureProsody=prosody.checked;};
+    if(mode==='Telaffuz'){grade.innerHTML=btn('Sonraki','study-next','','soft');}
     function advance(){if(advancing||!container.isConnected||!container.closest('dialog')?.open)return;advancing=true;index++;draw();}
     function reveal(correct=null,submitted='',analysis=null){
       answered=true;voiceControl?.stop();
@@ -166,7 +167,7 @@ export function startStudy(deck,mode,onEnd){
     const targetLang=(c.lang||'en-US').startsWith('tr')?'tr-TR':'en-US';
     const answerLang=mode==='Dinleme'||mode==='Telaffuz'?targetLang:targetLang==='tr-TR'?'en-US':'tr-TR';
     voiceControl=bindVoice(container,{lang:answerLang,canStart:()=>!advancing&&!answered,
-      customStart:mode==='Telaffuz'?(b,report)=>{if(targetLang!=='en-US')throw Error('Ayrıntılı Azure telaffuz değerlendirmesi İngilizce kartlar içindir.');return azureAttempt(c,report,b,{compact:true,prosody:azureProsody,isActive:()=>container.isConnected&&container.closest('dialog')?.open&&!advancing,onResult:()=>{if(voiceEnabled())azureAdvance=setTimeout(()=>{if(voiceEnabled())advance();},2500);}});}:null,
+      customStart:mode==='Telaffuz'?(b,report)=>{if(targetLang!=='en-US')throw Error('Ayrıntılı Azure telaffuz değerlendirmesi İngilizce kartlar içindir.');return azureAttempt(c,report,b,{compact:true,prosody:azureProsody,isActive:()=>container.isConnected&&container.closest('dialog')?.open&&!advancing,onResult:()=>{if(voiceEnabled()&&container.querySelector('#azure-autonext')?.checked)azureAdvance=setTimeout(()=>{if(voiceEnabled()&&container.querySelector('#azure-autonext')?.checked)advance();},2500);}});}:null,
       customStop:mode==='Telaffuz'?stopAzure:null,
       waitAudio:mode==='Dinleme'?async()=>{if(!window.speechSynthesis)return;const u=new SpeechSynthesisUtterance(c.title);u.lang=targetLang;await new Promise(resolve=>{u.onend=u.onerror=resolve;setTimeout(resolve,12000);speechSynthesis.speak(u);});}:null,
       onAnswer:async text=>{
