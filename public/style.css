@@ -66,3 +66,58 @@ main .hero{border:0;box-shadow:none}.timeline{border:0;border-radius:0;border-to
 .ml-source-tree details{border:0;border-left:1px solid var(--line);margin-left:3px;padding-left:8px}.ml-source-tree summary{font-weight:600;font-size:.9rem;padding:7px 0;min-height:34px}.ml-source-tree .source-row{gap:7px;padding:5px 0;flex-wrap:nowrap}.ml-source-tree .source-row span{min-width:0;font-size:.88rem}.ml-source-tree .source-row .soft{min-height:34px;padding:5px 8px;flex:none}
 @media(max-width:740px){main .panel{padding:12px 0}.metric+.metric{border-left:0}.metric{padding:6px}.metrics{gap:4px}.title>.tools{width:auto;max-width:100%}.title{align-items:flex-start}.ml-filterbar{align-items:flex-end}.ml-mode-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.ml-mode-grid button{font-size:.8rem;min-height:42px;padding:6px 4px}.primary,.soft{min-height:40px}.icon{width:40px;height:40px;min-width:40px;min-height:40px}.dialog-head .icon{min-width:44px;min-height:44px}.ml-source-tree details{padding-left:6px;margin-left:1px}.ml-card-more{flex-basis:100%}.ml-form-footer>.primary{min-height:44px}.ml-inline-section>div{flex-basis:150px}.ml-picker-trigger{min-height:44px}}
 @media(max-width:360px){.ml-mode-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Pronunciation Studio — scoped layout, no changes to main Flashcard styles */
+dialog:has(#ps-studio){width:min(790px,calc(100% - 24px));max-height:94dvh}
+dialog:has(#ps-studio) .dialog-head{border-bottom:0}
+#ps-studio{gap:14px;min-width:0;overflow-wrap:anywhere}
+#ps-studio .ps-hero{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:15px 0}
+#ps-studio .ps-hero h3{font-size:1.6rem;letter-spacing:-.035em;margin:5px 0}
+#ps-studio .ps-hero p{color:var(--muted);font-size:.88rem}
+#ps-studio .ps-hero small:first-child{font-size:.68rem;letter-spacing:.12em;font-weight:700}
+#ps-studio details{border:0;box-shadow:none;background:transparent;padding:8px 0}
+#ps-studio summary{font-weight:600;cursor:pointer;color:var(--plum);padding:7px 0}
+#ps-studio .item{border:0;border-bottom:1px solid var(--line);border-radius:0;box-shadow:none;background:transparent;padding:10px 0}
+#ps-studio .item details{padding:0 0 0 26px;font-size:.85rem}
+#ps-studio .tools{gap:6px}
+#ps-studio .soft{padding:8px 12px;min-height:42px;font-size:.83rem;background:transparent;border:0;box-shadow:none}
+#ps-studio .soft:hover{background:var(--soft)}
+#ps-studio .primary{min-height:44px}
+#ps-studio .ps-filter-row,.ps-setting-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:12px;align-items:end}
+#ps-studio .ps-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;padding:10px 0}
+#ps-studio .ps-metrics>div{display:flex;flex-direction:column;gap:4px;background:var(--soft);border-radius:12px;padding:10px;min-width:0}
+#ps-studio .ps-metrics strong{font-size:clamp(1rem,2.5vw,1.45rem);font-variant-numeric:tabular-nums}
+#ps-studio .ps-sound-list>div{display:flex;align-items:center;gap:12px;padding:8px 2px;border-bottom:1px solid var(--line)}
+#ps-studio .ps-sound-list b{min-width:35px;font-size:1.15rem}
+#ps-studio .ps-sound-list strong{margin-left:auto}
+#ps-studio #ps-front{border:0;box-shadow:none;background:linear-gradient(135deg,var(--soft),var(--panel));border-radius:22px;min-height:clamp(180px,30vh,320px)!important;align-content:center;gap:22px;padding:24px 12px!important}
+#ps-studio .ps-target{font-family:inherit;font-size:clamp(1.65rem,5vw,3.4rem);font-weight:650;line-height:1.2;letter-spacing:-.035em;max-width:100%}
+#ps-studio #ps-back{background:transparent;border:0;box-shadow:none;padding:0}
+#ps-studio #ps-back>h2{font-family:inherit;font-weight:650;font-size:clamp(1.3rem,4vw,2.1rem);margin:6px 0}
+#ps-studio #ps-meaning{color:var(--muted);margin:6px 0 14px;white-space:pre-line}
+#ps-studio .ps-verbs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;width:100%}
+#ps-studio .ps-verbs>div{display:grid;gap:12px;align-content:center;min-width:0}
+#ps-studio .ps-verbs small{font-size:.8rem;letter-spacing:.1em}
+#ps-studio .ps-verbs strong{font-size:clamp(1.15rem,4.2vw,2.6rem);font-weight:650;line-height:1.2}
+#ps-studio .ps-live{display:grid;gap:7px;text-align:center;color:var(--muted);font-size:.86rem}
+#ps-studio #ps-level{height:5px;background:var(--soft);border-radius:8px;overflow:hidden}
+#ps-studio #ps-level i{display:block;width:0;height:100%;background:#24945d;border-radius:8px;transition:width 100ms linear}
+#ps-studio #ps-mark-tools select{width:auto;max-width:100%;border:0;background:var(--soft);min-height:40px}
+#ps-studio .ps-actions{display:grid;grid-template-columns:repeat(auto-fit,minmax(105px,1fr));gap:8px}
+#ps-studio #ps-status{font-size:.85rem;color:var(--muted)}
+#ps-studio #ps-status[data-ready="true"]{color:#24945d}
+#ps-studio #ps-records audio{width:100%;height:42px;margin-top:5px}
+#ps-studio #ps-report .form{gap:8px}
+#ps-studio .ml-form-footer{background:var(--panel);gap:8px}
+@media(max-width:560px){
+ dialog:has(#ps-studio){width:calc(100% - 12px);max-height:96dvh}
+ #ps-studio{gap:10px}
+ #ps-studio .ps-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #ps-studio .ps-hero h3{font-size:1.25rem}
+ #ps-studio .ps-actions{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #ps-studio .ps-actions [data-ps="mic"]{grid-column:1/-1;grid-row:1}
+ #ps-studio .ps-verbs{gap:5px}
+ #ps-studio .ps-verbs strong{font-size:clamp(1rem,4.9vw,1.65rem)}
+ #ps-studio .ps-setting-grid{grid-template-columns:1fr}
+}
+@media(prefers-reduced-motion:reduce){#ps-studio #ps-level i{transition:none}}
