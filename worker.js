@@ -47,7 +47,7 @@ async function auth(req,bucket,path) {
   await bucket.delete(rate);
   return issue(bucket,p);
 }
-const allowedTypes=new Set(['task','habit','goal','note','source','book','card','log','pin','check','review','asset','listening-confusion','listening-practice','fc2-list','fc2-entry','fc2-attempt']);
+const allowedTypes=new Set(['task','habit','goal','note','source','book','card','log','pin','check','review','asset','listening-confusion','listening-practice','fc2-list','fc2-entry','fc2-attempt','pronunciation-attempt']);
 async function records(req,bucket,prefix){
   const key=prefix+'records.json', obj=await bucket.get(key);
   const rows=obj?await obj.json():{};
@@ -80,6 +80,32 @@ export async function api(req,env){
   if(!s)return json({error:'Oturum açman gerekiyor.'},401);
   if(path==='/api/me')return json({profile:s.profile});
   const prefix='profiles/'+s.profile+'/data/';
+
+  if(path==='/api/azure/status'&&req.method==='GET'&&s.profile==='1'){
+    return json({configured:Boolean(env.AZURE_SPEECH_KEY&&/^[a-z0-9]+$/.test(env.AZURE_SPEECH_REGION||''))});
+  }
+  if(path==='/api/azure/assess'&&req.method==='POST'&&s.profile==='1'){
+    const region=env.AZURE_SPEECH_REGION,key=env.AZURE_SPEECH_KEY;
+    if(!key||!region||!/^[a-z0-9]+$/.test(region))return json({error:'Azure Speech henüz yapılandırılmadı.'},503);
+    const text=(url.searchParams.get('text')||'').trim(),prosody=url.searchParams.get('prosody')==='1';
+    if(!text||text.length>500||!/^audio\/wav(;|$)/i.test(req.headers.get('content-type')||''))return json({error:'En fazla 500 karakterlik İngilizce metin ve WAV kaydı gerekli.'},400);
+    const max=44+16000*2*30,body=await req.arrayBuffer();
+    if(body.byteLength<44+3200||body.byteLength>max)return json({error:'Ses kaydı 30 saniyeden kısa olmalı.'},400);
+    const v=new DataView(body);
+    if(v.getUint32(0,false)!==0x52494646||v.getUint32(8,false)!==0x57415645||v.getUint16(20,true)!==1||v.getUint16(22,true)!==1||v.getUint32(24,true)!==16000||v.getUint16(34,true)!==16||v.getUint32(40,true)!==body.byteLength-44)return json({error:'16 kHz mono PCM WAV gerekli.'},400);
+    const options={ReferenceText:text,GradingSystem:'HundredMark',Granularity:'Phoneme',Dimension:'Comprehensive',EnableMiscue:'True',PhonemeAlphabet:'IPA',NBestPhonemeCount:5,...(prosody?{EnableProsodyAssessment:'True'}:{})};
+    const header=btoa(Array.from(enc.encode(JSON.stringify(options)),x=>String.fromCharCode(x)).join(''));
+    const resp=await fetch('https://'+region+'.stt.speech.microsoft.com/speech/recognition/conversation/cognitiveservices/v1?language=en-US&format=detailed',{method:'POST',headers:{'Ocp-Apim-Subscription-Key':key,'Pronunciation-Assessment':header,'Content-Type':'audio/wav; codecs=audio/pcm; samplerate=16000','Accept':'application/json'},body});
+    if(!resp.ok)return json({error:resp.status===429?'Azure kotası doldu veya hız sınırı aşıldı.':resp.status===401||resp.status===403?'Azure anahtarı veya bölgesi geçersiz.':'Azure değerlendirmesi başarısız ('+resp.status+').' },resp.status===429?429:502);
+    const data=await resp.json(),best=data.NBest?.[0];
+    if(data.RecognitionStatus!=='Success'||!best)return json({error:'Konuşma algılanamadı. Tekrar dene.'},422);
+    const pick=(x,k)=>{const n=x?.PronunciationAssessment?.[k]??x?.[k];return typeof n==='number'&&Number.isFinite(n)?Math.max(0,Math.min(100,n)):null;};
+    const scores={accuracy:pick(best,'AccuracyScore'),fluency:pick(best,'FluencyScore'),completeness:pick(best,'CompletenessScore'),pronunciation:pick(best,'PronScore'),prosody:pick(best,'ProsodyScore')};
+    if(scores.accuracy===null)return json({error:'Azure telaffuz puanı döndürmedi.'},502);
+    const units=(rows,key)=>(Array.isArray(rows)?rows:[]).slice(0,150).map(x=>({name:String(x[key]||'').slice(0,50),accuracy:pick(x,'AccuracyScore')}));
+    const words=(Array.isArray(best.Words)?best.Words:[]).slice(0,100).map(w=>({word:String(w.Word||'').slice(0,200),accuracy:pick(w,'AccuracyScore'),error:String(w.PronunciationAssessment?.ErrorType??w.ErrorType??''),syllables:units(w.Syllables,'Syllable'),phonemes:units(w.Phonemes,'Phoneme')}));
+    return json({text:String(best.Display||data.DisplayText||'').slice(0,1000),scores,words,locale:'en-US',audioSeconds:(body.byteLength-44)/32000});
+  }
   if(path==='/api/translate'&&req.method==='POST'){
     const {text}=await req.json();
     if(typeof text!=='string'||!text.trim()||text.length>1000)return json({error:'Geçerli bir metin seç (en fazla 1000 karakter).'},400);
