@@ -74,6 +74,8 @@ async function action(b){
     case 'edit':if(r)editor(r.type,r,paint);break;
     case 'task-srs':if(r?.type==='task'&&!r.deleted){const parent=r.taskSrsParent?db.get(r.taskSrsParent):r;if(parent&&!parent.deleted)editor('task',{...parent,openTaskSrs:true},paint);else toast('Ana görev artık mevcut değil.');}break;
     case 'at':editor('task',{date:state.day,time:b.dataset.time},paint);break;
+    case 'pin-at':editor('pin',{date:state.day,time:b.dataset.time||''},paint);break;
+    case 'pin-task':if(r?.type==='task'&&!r.deleted)editor('pin',{ref:r.id,date:r.date,time:r.time||''},paint);break;
     case 'minus':case 'plus-habit':{
       const day=b.dataset.day,id='check_'+r.id+'_'+day,amount=Math.max(0,habitAmount(db.all(),r,day)+(a==='minus'?-1:1));
       if(amount)await db.change([{id,type:'check',ref:r.id,date:day,amount}]);else if(db.get(id)&&!db.get(id).deleted)await db.change([],[id]);tone();paint();break;
@@ -116,9 +118,9 @@ main.addEventListener('contextmenu',e=>{
   if(state.page!=='agenda'&&state.page!=='today')return;
   const entry=e.target.closest('[data-entry],.item');
   const id=entry?.dataset.entry||entry?.querySelector('[data-act="edit"]')?.dataset.id;
-  const r=db.get(id);if(!r||r.deleted||r.type!=='task')return;
+  const r=db.get(id);if(!r||r.deleted||r.type!=='task'){const slot=e.target.closest('.slot[data-time]');if(slot&&state.page==='agenda'){e.preventDefault();editor('pin',{date:state.day,time:slot.dataset.time},paint);}return;}
   e.preventDefault();
-  modal(r.title,'<div class="form">'+btn('Görevi düzenle','edit','','soft','data-id="'+esc(r.id)+'"')+btn('SRS · Aralıklı tekrar','task-srs','','primary','data-id="'+esc(r.id)+'"')+'</div>');
+  modal(r.title,'<div class="form">'+btn('Görevi düzenle','edit','','soft','data-id="'+esc(r.id)+'"')+btn('Emoji, sticker veya GIF ekle','pin-task','spark','soft','data-id="'+esc(r.id)+'"')+btn('SRS · Aralıklı tekrar','task-srs','','primary','data-id="'+esc(r.id)+'"')+'</div>');
 });
 document.addEventListener('change',e=>{if(e.target.matches('[data-ui-deck]')){state.deck=e.target.value;paint();return;}if(e.target.matches('[data-ui-fc2-filter]')){fcAction({dataset:{act:'fc2-filter',id:e.target.value}},paint).catch(err=>toast(err.message));return;}if(e.target.id==='agenda-date'&&e.target.value){state.day=e.target.value;paint();}if(e.target.id==='theme'){document.body.dataset.theme=e.target.value;localStorage.setItem('ml-theme',e.target.value);}if(e.target.id==='sounds')localStorage.setItem('ml-sound',e.target.checked?'on':'off');});
 dialog.addEventListener('close',()=>{cleanStudy();refreshSrsCount();});
