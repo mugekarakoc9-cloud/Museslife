@@ -1,5 +1,5 @@
 
-import {request,change,who} from './data.js';
+import {change,who} from './data.js';
 import {dateKey} from './model.js';
 import {esc,icon} from './ui.js';
 
@@ -22,13 +22,19 @@ function scoreRow(label,score){
  return num(score)===null?'':'<div class="between"><small>'+esc(label)+'</small><b>'+Math.round(score)+'/100</b></div><div class="bar"><i style="width:'+num(score)+'%"></i></div>';
 }
 export function showAzure(report,result){
- const names={Omission:'Atlandı',Insertion:'Fazladan kelime',Mispronunciation:'Telaffuz hatası',UnexpectedBreak:'Gereksiz duraklama',MissingBreak:'Eksik duraklama',Monotone:'Monoton'};
- const s=result.scores||{};
- report.innerHTML='<div class="form"><h3>Azure · Telaffuz değerlendirmesi</h3><p>Algılanan: '+esc(result.text||'')+'</p>'+scoreRow('Genel',s.pronunciation)+scoreRow('Doğruluk',s.accuracy)+scoreRow('Akıcılık',s.fluency)+scoreRow('Tamlık',s.completeness)+scoreRow('Vurgu ve tonlama',s.prosody)+(result.words||[]).map(w=>'<div class="item" style="display:block"><b>'+esc(w.word)+' '+(num(w.accuracy)===null?'':Math.round(w.accuracy)+'/100')+'</b>'+(w.error&&w.error!=='None'?'<small> · '+esc(names[w.error]||w.error)+'</small>':'')+(w.syllables?.length?'<div class="tools">'+w.syllables.map(p=>'<span style="padding:4px">'+esc(p.name)+' '+(num(p.accuracy)===null?'':Math.round(p.accuracy))+'</span>').join('')+'</div>':'')+(w.phonemes?.length?'<div class="tools" aria-label="Fonem puanları">'+w.phonemes.map(p=>'<span style="border:1px solid currentColor;border-radius:7px;padding:4px;color:'+(num(p.accuracy)===null?'inherit':p.accuracy<60?'#d94646':p.accuracy<80?'#c38620':'#24945d')+'">'+esc(p.name)+' '+(num(p.accuracy)===null?'':Math.round(p.accuracy))+'</span>').join('')+'</div>':'')+'</div>').join('')+'</div>';
+ const names={Omission:'Atlanan kelime',Insertion:'Fazladan kelime',Mispronunciation:'Telaffuz hatası',UnexpectedBreak:'Gereksiz duraklama',MissingBreak:'Eksik duraklama',Monotone:'Monoton tonlama'};
+ const score=n=>num(n)===null?'—':Math.round(n)+'/100';
+ const color=n=>num(n)===null?'inherit':n<60?'#d94646':n<80?'#c38620':'#24945d';
+ const s=result.scores||{},words=result.words||[];
+ const weak=words.flatMap(w=>(w.phonemes||[]).map(p=>({...p,word:w.word}))).filter(p=>num(p.accuracy)!==null&&p.accuracy<80).sort((a,b)=>a.accuracy-b.accuracy).slice(0,5);
+ const unit=(p,phoneme=false)=>'<span style="display:inline-block;vertical-align:top;border:1px solid currentColor;border-radius:7px;padding:5px;color:'+color(p.accuracy)+'"><b>'+esc(p.name)+'</b> '+score(p.accuracy)+(phoneme&&p.candidates?.length?'<small style="display:block;color:inherit">En olası: '+esc(p.candidates[0].name)+' ('+Math.round(p.candidates[0].score)+')</small><details><summary>Ses adayları</summary>'+p.candidates.map(c=>'<small style="display:block">'+esc(c.name)+' · '+Math.round(c.score)+'</small>').join('')+'</details>':'')+'</span>';
+ const monotone=words.some(w=>w.feedback?.flags?.includes('Monotone')||w.error==='Monotone');
+ report.innerHTML='<div class="form" style="font-size:14px;line-height:1.5"><h3>Azure · Telaffuz değerlendirmesi</h3><p>Algılanan: '+esc(result.text||'')+'</p>'+scoreRow('Genel',s.pronunciation)+scoreRow('Doğruluk',s.accuracy)+scoreRow('Akıcılık',s.fluency)+scoreRow('Tamlık',s.completeness)+scoreRow('Vurgu, ritim ve tonlama',s.prosody)+(s.prosody==null?'<small>Bu denemede prosodi puanı dönmedi.</small>':'')+(monotone?'<p>Tonlama: Azure monoton konuşma algıladı.</p>':'')+(weak.length?'<div><b>Öncelikle çalışılacak sesler</b>'+weak.map(p=>'<div>'+esc(p.word)+' · <b style="color:'+color(p.accuracy)+'">'+esc(p.name)+'</b> '+score(p.accuracy)+(p.candidates?.[0]?.name&&p.candidates[0].name!==p.name?' · olası söylenen ses: '+esc(p.candidates[0].name):'')+'</div>').join('')+'</div>':'')+words.map(w=>{const flags=[...new Set([w.error,...(w.feedback?.flags||[])])].filter(x=>x&&x!=='None'&&x!=='Monotone');return '<div class="item" style="display:block"><b>'+esc(w.word)+' · '+score(w.accuracy)+'</b>'+(flags.length?'<small style="display:block">'+flags.map(x=>esc(names[x]||x)).join(' · ')+'</small>':'')+(w.syllables?.length?'<small style="display:block">Heceler</small><div class="tools">'+w.syllables.map(p=>unit(p)).join('')+'</div>':'')+(w.phonemes?.length?'<small style="display:block">Fonemler (IPA)</small><div class="tools" aria-label="Fonem puanları">'+w.phonemes.map(p=>unit(p,true)).join('')+'</div>':'')+'</div>';}).join('')+'<small>Ses adayları Azure tahminidir; kesin ses tespiti değildir.'+(Number.isFinite(result.speechSeconds)?' · Konuşma süresi: '+result.speechSeconds.toFixed(1)+' sn':'')+'</small></div>';
 }
-export async function azureAttempt(card,report,button,{prosody=false,onResult=()=>{},isActive=()=>true,compact=false}={}){
- if(current){const same=current.button===button;stopAzure();if(same)return;}
+export async function azureAttempt(card,report,button,{prosody=true,onResult=()=>{},onError=()=>{},isActive=()=>true,compact=false,recognize=false,lang='en-US'}={}){
+ if(current){const same=current.button===button;if(same&&current.finish){current.finish();return;}stopAzure();if(same)return;}
  const owner=who();if(owner!=='1')throw Error('Azure yalnızca ana bulut profilinde kullanılabilir.');
+ if(!recognize&&(!card?.title?.trim()||card.title.length>500))throw Error('1–500 karakterlik İngilizce metin gerekli.');
  if(!window.isSecureContext)throw Error('Mikrofon için uygulamayı HTTPS üzerinden aç.');
  if(!navigator.mediaDevices?.getUserMedia||!window.AudioContext)throw Error('Bu tarayıcı mikrofon kaydını desteklemiyor. Museslife bağlantısını doğrudan Chrome’da aç.');
  const label=(text,state='idle')=>{if(compact){button.innerHTML=icon(state==='listening'?'stop':'mic',14);button.title=text;button.setAttribute('aria-label',text);button.setAttribute('aria-pressed',String(state==='listening'));button.style.color=state==='listening'?'#dc2626':'';}else button.textContent=text;};
@@ -37,44 +43,47 @@ export async function azureAttempt(card,report,button,{prosody=false,onResult=()
  let observer;const cleanup=()=>{observer?.disconnect();clearTimeout(timer);if(node){node.onaudioprocess=null;try{node.disconnect();}catch{}}try{source?.disconnect();gain?.disconnect();}catch{}mic?.getTracks().forEach(t=>t.stop());ctx?.close().catch(()=>{});};
  const active={button,cancel(){stopped=true;abort.abort();cleanup();if(button.isConnected){button.disabled=false;label('Azure ile konuş');}if(report.isConnected&&report.textContent.startsWith('Dinliyorum'))report.textContent='Dinleme durduruldu.';}};
  current=active;
- observer=new MutationObserver(()=>{if(current===active&&!isActive())stopAzure();});observer.observe(document.body,{childList:true,subtree:true});
+ observer=new MutationObserver(()=>{if(current===active&&!isActive())stopAzure();});observer.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['open']});
  const valid=()=>current===active&&!stopped&&isActive()&&who()===owner;
  const finish=async()=>{
   if(stopped||current!==active)return;
-  stopped=true;cleanup();button.disabled=true;label('Puanlanıyor…','busy');
+  if(!ctx){stopAzure();return;}
+  const rate=ctx.sampleRate;stopped=true;cleanup();button.disabled=true;label('Puanlanıyor…','busy');
   try{
    if(!spoken||elapsed<.3)throw Error('Konuşma algılanmadı. Yeniden dene.');
-   report.textContent='Azure telaffuzu değerlendiriyor…';
-   const response=await fetch('/api/azure/assess?'+new URLSearchParams({text:card.title,prosody:prosody?'1':'0'}),{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'audio/wav'},body:wav16(chunks,ctx.sampleRate),signal:abort.signal});
+   report.textContent=recognize?'Azure yanıtı tanıyor…':'Azure telaffuzu değerlendiriyor…';
+   const endpoint=recognize?'/api/azure/recognize?'+new URLSearchParams({lang}):'/api/azure/assess?'+new URLSearchParams({text:card.title,prosody:prosody?'1':'0'});
+   const response=await fetch(endpoint,{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'audio/wav'},body:wav16(chunks,rate),signal:abort.signal});
    const result=await response.json();
    if(!response.ok)throw Error(result.error||'Azure değerlendirmesi alınamadı.');
    if(current!==active||!isActive()||who()!==owner)return;
-   showAzure(report,result);
-   await change([{id:crypto.randomUUID(),type:'pronunciation-attempt',ref:card.id,date:dateKey(),at:Date.now(),expected:card.title,...result}]);
-   if(current===active&&isActive()&&who()===owner)onResult(result);
-  }catch(e){if(current===active&&isActive())report.textContent=e.message;}
-  finally{if(current===active)current=null;if(button.isConnected){button.disabled=false;label('Tekrar konuş');}}
+   if(recognize){report.textContent='Azure · Algılanan: '+result.text;}else{showAzure(report,result);try{await change([{id:crypto.randomUUID(),type:'pronunciation-attempt',ref:card.id,date:dateKey(),at:Date.now(),expected:card.title,...result}]);}catch(e){if(report.isConnected){const p=document.createElement('small');p.textContent='Puan alındı, kayıt eşitlenemedi: '+e.message;report.append(p);}}}
+   if(current===active&&isActive()&&who()===owner){current=null;await onResult(result);}
+  }catch(e){if(current===active&&isActive()){report.textContent=micError(e);onError(e);}}
+  finally{if(current===active)current=null;if(button.isConnected&&(!current||current.button!==button)){button.disabled=false;label('Tekrar konuş');}}
  };
+ active.finish=finish;
  try{
+  window.speechSynthesis?.cancel();
   label('Dinlemeyi durdur','listening');report.textContent='Mikrofon açılıyor… İzin sorulursa İzin ver seç.';
   // Request microphone directly from the tap, before any network await.
+  ctx=new AudioContext();const resume=ctx.resume().catch(()=>{});
   mic=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true}});
   if(!valid()){cleanup();return;}
-  ctx=new AudioContext();await ctx.resume();if(!valid()){cleanup();return;}
-  const status=await request('azure/status');if(!valid()){cleanup();return;}
-  if(!status.configured)throw Error('Mikrofon açık, ancak Azure henüz bağlı değil. Cloudflare Speech anahtarı ve bölgesi ayarlanmalı.');
+  await resume;if(ctx.state!=='running')await ctx.resume();if(!valid()){cleanup();return;}
+  // No preliminary recognition or network round trip; the assessment request validates configuration.
   source=ctx.createMediaStreamSource(mic);node=ctx.createScriptProcessor(4096,1,1);gain=ctx.createGain();gain.gain.value=0;source.connect(node);node.connect(gain);gain.connect(ctx.destination);
   report.textContent='Dinliyorum… Konuşmayı bitirdiğinde otomatik puanlanacak.';
   node.onaudioprocess=e=>{
    if(!valid()){if(current===active)stopAzure();return;}
    const a=e.inputBuffer.getChannelData(0),sec=a.length/ctx.sampleRate;let sum=0;for(const v of a)sum+=v*v;
-   const loud=Math.sqrt(sum/a.length)>.012;
+   const loud=Math.sqrt(sum/a.length)>.007;
    chunks.push(new Float32Array(a));elapsed+=sec;
    if(loud){spoken=true;quiet=0;}else if(spoken)quiet+=sec;
-   if((spoken&&quiet>=1.2)||elapsed>=25||(!spoken&&elapsed>=8))void finish();
+   if((spoken&&quiet>=(recognize?1.3:1.6))||elapsed>=25||(!spoken&&elapsed>=10))void finish();
   };
   timer=setTimeout(finish,26000);
- }catch(e){if(current===active){stopAzure();report.textContent=micError(e);}}
+ }catch(e){if(current===active){stopAzure();report.textContent=micError(e);onError(e);}}
 }
 
 export function micError(e){
@@ -83,7 +92,7 @@ export function micError(e){
 }
 export function miniMic(card,text=card.title){
  const target=String(text||'').trim();
- if(who()!=='1'||(card.lang||'en-US').toLowerCase().startsWith('tr')||!target||target.length>500)return '';
+ if(who()!=='1'||!(card.lang||'en-US').toLowerCase().startsWith('en')||!target||target.length>500)return '';
  return '<span class="mini-pron" style="display:inline-block;vertical-align:middle;font-size:14px;font-weight:normal"><button type="button" data-pron-text="'+esc(target)+'" data-pron-ref="'+esc(card.id||'')+'" aria-label="Telaffuzunu puanla" aria-pressed="false" title="Telaffuzunu puanla" style="display:inline-grid;place-items:center;vertical-align:middle;user-select:none;-webkit-user-select:none;touch-action:manipulation;width:44px;height:44px;min-width:0;padding:0;border:0;border-radius:50%;background:transparent;color:inherit">'+icon('mic',14)+'</button></span>';
 }
 export function pronunciationLine(card,text){
