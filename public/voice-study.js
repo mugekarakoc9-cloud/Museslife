@@ -6,7 +6,7 @@ let session=null;
 const key=()=> 'ml-study-voice-'+(who()||'local');
 export const voiceEnabled=()=>localStorage.getItem(key())==='on';
 export function voiceSettings(){return '<label style="display:inline-flex;align-items:center;gap:7px;font-size:.85rem;cursor:pointer"><input type="checkbox" data-voice-setting '+(voiceEnabled()?'checked':'')+'> Sesle çalış</label>';}
-export function voiceToolbar(){return '<div class="tools" style="justify-content:flex-end">'+voiceSettings()+'<button type="button" data-study-mic aria-label="Sesle yanıtla (P)" title="Sesle yanıtla (P)" aria-pressed="false" style="display:inline-grid;place-items:center;width:40px;height:40px;min-width:0;padding:0;user-select:none;-webkit-user-select:none;touch-action:manipulation">'+icon('mic',15)+'</button></div><small data-study-heard role="status" aria-live="polite"></small>';}
+export function voiceToolbar(pronunciation=false){return '<div class="tools" style="justify-content:flex-end">'+voiceSettings()+'<button type="button" data-study-mic aria-label="'+(pronunciation?'Azure ile telaffuzu puanla (P)':'Azure ile sesli yanıtla (P)')+'" title="'+(pronunciation?'Azure ile telaffuzu puanla (P)':'Azure ile sesli yanıtla (P)')+'" aria-pressed="false" style="display:inline-grid;place-items:center;width:40px;height:40px;min-width:0;padding:0;user-select:none;-webkit-user-select:none;touch-action:manipulation">'+icon('mic',15)+'</button></div><div data-study-heard role="status" aria-live="polite" style="font-size:14px;overflow-wrap:anywhere"></div>';}
 export function speechNorm(value,lang='en-US'){return String(value||'').normalize('NFKC').toLocaleLowerCase(lang.startsWith('tr')?'tr':'en').replace(/[^\p{L}\p{N}]+/gu,' ').trim().replace(/\s+/g,' ');}
 export function voiceMatches(heard,expected,lang){const h=speechNorm(heard,lang);return !!h&&[expected,...String(expected||'').split(/[;\n]/)].some(x=>speechNorm(x,lang)===h);}
 export function stopVoice(){stopAzure();}
@@ -27,7 +27,7 @@ export function bindVoice(host,{lang='en-US',onAnswer,canStart=()=>true,customSt
  }catch(e){report.textContent=micError(e);}finally{running=false;}};
  const schedule=()=>{clearTimeout(timer);timer=setTimeout(()=>{if(valid()&&voiceEnabled())void start();},250);};
  const toggle=()=>{if(!valid())return;if(running||button.getAttribute('aria-pressed')==='true'){setting.checked=false;localStorage.setItem(key(),'off');stop();report.textContent='Dinleme durduruldu.';}else{setting.checked=true;localStorage.setItem(key(),'on');void start(true);}};
- button.addEventListener('pointerdown',e=>e.stopPropagation());
+ button.addEventListener('pointerdown',e=>e.stopPropagation(),{signal:events.signal});
  button.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();toggle();},{signal:events.signal});
  setting.onchange=()=>{localStorage.setItem(key(),setting.checked?'on':'off');if(setting.checked)void start(true);else stop();};
  const observer=new MutationObserver(()=>{if(!host.isConnected||dialog&&!dialog.open){if(session?.host===host)releaseVoice();}});observer.observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['open']});
