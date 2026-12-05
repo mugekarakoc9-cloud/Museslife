@@ -19,3 +19,11 @@ test('retired transcription cannot call any external model',async()=>{
  const req=new Request('https://museslife.example/api/transcribe',{method:'POST',headers:{Cookie:'__Host-museslife='+token,Origin:'https://museslife.example'},body:'old audio'});
  assert.equal((await api(req,env)).status,410);
 });
+
+test('missing Azure configuration fails closed instead of Whisper fallback',async()=>{
+ const token='b'.repeat(64),sessionKey='sessions/'+createHash('sha256').update(token).digest('hex');
+ const env={PRIVATE:{get:async key=>key===sessionKey?{json:async()=>({profile:'1',until:Date.now()+60000})}:null},AI:{run(){throw Error('Unexpected fallback');}}};
+ const audio=wav16([new Float32Array(16000).fill(.1)],16000);
+ const req=new Request('https://museslife.example/api/azure/recognize?lang=en-US',{method:'POST',headers:{Cookie:'__Host-museslife='+token,Origin:'https://museslife.example','Content-Type':'audio/wav'},body:audio});
+ assert.equal((await api(req,env)).status,503);
+});
