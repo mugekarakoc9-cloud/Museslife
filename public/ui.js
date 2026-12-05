@@ -3,8 +3,8 @@ export const icon=(name,size=20)=>'<svg aria-hidden="true" viewBox="0 0 24 24" w
 export const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 export const sections={today:'Bugün',agenda:'Ajanda',habits:'Alışkanlıklar',goals:'Hedefler',library:'Kitaplık ve kaynaklar',notes:'Defter',cards:'Kelime kartları',cards2:'Flashcard 2',logs:'Günlük kayıtlar',fitness:'Antrenman',chart:'Grafikler',garden:'Bahçe',settings:'Ayarlar'};
 export const names={task:'Görev',habit:'Alışkanlık',goal:'Hedef',pin:'Ajanda süsü',note:'Not',source:'Kaynak',book:'Kitap',card:'Kart',log:'Kayıt'};
-export const btn=(label,act,ico='',cls='soft',attrs='')=>'<button class="'+cls+'" data-act="'+act+'" '+attrs+'>'+ (ico?icon(ico):'')+'<span>'+esc(label)+'</span></button>';
-export const ib=(label,act,ico,attrs='')=>'<button class="icon" data-act="'+act+'" aria-label="'+esc(label)+'" title="'+esc(label)+'" '+attrs+'>'+icon(ico)+'</button>';
+export const btn=(label,act,ico='',cls='soft',attrs='')=>'<button type="button" class="'+cls+'" data-act="'+act+'" '+attrs+'>'+ (ico?icon(ico):'')+'<span>'+esc(label)+'</span></button>';
+export const ib=(label,act,ico,attrs='')=>'<button type="button" class="icon" data-act="'+act+'" aria-label="'+esc(label)+'" title="'+esc(label)+'" '+attrs+'>'+icon(ico)+'</button>';
 export const add=(type,label)=>btn(label||names[type]+' ekle','new','plus','primary','data-type="'+type+'"');
 export const pretty=(day,options={day:'numeric',month:'long',weekday:'long'})=>new Intl.DateTimeFormat('tr-TR',options).format(new Date(day+'T12:00:00'));
 export const empty=(title,text)=>'<div class="empty"><b>'+esc(title)+'</b><p>'+esc(text)+'</p></div>';

@@ -1,3 +1,4 @@
+import './pickers.js';
 import {advancePeriod} from './calendar.js';
 import {archive,sourceTree,readArchived} from './collection.js';
 import {reader,workouts,program} from './activities.js';
@@ -85,7 +86,7 @@ async function action(b){
     case 'now':state.day=dateKey();paint();break;
     case 'weekback':case 'weeknext':state.day=shift(state.day,a==='weeknext'?7:-7);paint();break;
     case 'close':close();break;
-    case 'more':modal('Bölümler',groups.flatMap(g=>g[1]).map(x=>nav(x)).join(''));break;
+    case 'more':modal('Bölümler',groups.map(([name,items])=>'<section class="ml-menu-group"><div class="navgroup">'+esc(name)+'</div>'+items.map(x=>nav(x)).join('')+'</section>').join(''));break;
     case 'profile':profile();break;
     case 'sync':await db.load();close();paint();toast('Eşitlendi.');break;
     case 'logout':await db.logout();close();applyProfile();toast('Oturum kapatıldı.');break;
