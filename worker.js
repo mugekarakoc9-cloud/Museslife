@@ -110,19 +110,12 @@ export async function api(req,env){
     if(body.byteLength<3244||body.byteLength>960044||!/^audio\/wav(;|$)/i.test(req.headers.get('content-type')||''))return json({error:'Kısa WAV kaydı gerekli.'},400);
     const v=new DataView(body);
     if(v.getUint32(0,false)!==0x52494646||v.getUint32(8,false)!==0x57415645||v.getUint16(20,true)!==1||v.getUint16(22,true)!==1||v.getUint32(24,true)!==16000||v.getUint16(34,true)!==16||v.getUint32(40,true)!==body.byteLength-44)return json({error:'16 kHz mono PCM WAV gerekli.'},400);
-    if(!key||!region||!/^[a-z0-9]+$/.test(region)){
-      if(!env.AI)return json({error:'Azure veya bulut ses tanıma henüz yapılandırılmadı.'},503);
-      const bytes=new Uint8Array(body);let binary='';
-      for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));
-      const result=await env.AI.run('@cf/openai/whisper-large-v3-turbo',{audio:btoa(binary),language:lang==='tr-TR'?'tr':'en',task:'transcribe',vad_filter:true});
-      const text=String(result?.text||'').trim();
-      return text?json({text,locale:lang,provider:'cloudflare'}):json({error:'Konuşma algılanamadı. P ile tekrar dene.'},422);
-    }
+    if(!key||!region||!/^[a-z0-9]+$/.test(region))return json({error:'Azure Speech anahtarı veya bölgesi eksik. Başka sağlayıcıya geçilmiyor.'},503);
     const resp=await fetch('https://'+region+'.stt.speech.microsoft.com/speech/recognition/conversation/cognitiveservices/v1?language='+lang+'&format=detailed',{method:'POST',headers:{'Ocp-Apim-Subscription-Key':key,'Content-Type':'audio/wav; codecs=audio/pcm; samplerate=16000','Accept':'application/json'},body});
     if(!resp.ok)return json({error:'Azure ses tanıma hatası ('+resp.status+').'},resp.status===429?429:502);
     const data=await resp.json(),text=String(data.NBest?.[0]?.Display||data.DisplayText||'').trim();
     if(data.RecognitionStatus!=='Success'||!text)return json({error:'Konuşma algılanamadı. P ile tekrar dene.'},422);
-    return json({text,locale:lang});
+    return json({text,locale:lang,engine:'azure-recognition'});
   }
   if(path==='/api/azure/assess'&&req.method==='POST'&&s.profile==='1'){
     const region=env.AZURE_SPEECH_REGION,key=env.AZURE_SPEECH_KEY;
