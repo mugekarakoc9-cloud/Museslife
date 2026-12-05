@@ -2,7 +2,7 @@ import {advancePeriod} from './calendar.js';
 import {archive,sourceTree,readArchived} from './collection.js';
 import {reader,workouts,program} from './activities.js';
 import * as db from './data.js';
-import {dateKey,timeKey,shift,checked,types,habitAmount,reviewDue} from './model.js';
+import {dateKey,timeKey,shift,checked,types,habitAmount,reviewDue,taskSrsChanges} from './model.js';
 import {icon,esc,sections,btn,modal,close,toast} from './ui.js';
 import {state,view,catalog} from './views.js';
 import {editor,openFile} from './forms.js';
@@ -70,6 +70,7 @@ async function action(b){
   switch(a){
     case 'new':editor(b.dataset.type,{kind:b.dataset.kind},paint);break;
     case 'edit':if(r)editor(r.type,r,paint);break;
+    case 'task-srs':if(r?.type==='task'&&!r.deleted){const parent=r.taskSrsParent?db.get(r.taskSrsParent):r;if(parent&&!parent.deleted)editor('task',{...parent,openTaskSrs:true},paint);else toast('Ana görev artık mevcut değil.');}break;
     case 'at':editor('task',{date:state.day,time:b.dataset.time},paint);break;
     case 'minus':case 'plus-habit':{
       const day=b.dataset.day,id='check_'+r.id+'_'+day,amount=Math.max(0,habitAmount(db.all(),r,day)+(a==='minus'?-1:1));
@@ -109,6 +110,14 @@ async function action(b){
   }
 }
 document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(b)action(b).catch(err=>toast(err.message));if(dialog.open&&e.target.closest('a.nav'))close();});
+main.addEventListener('contextmenu',e=>{
+  if(state.page!=='agenda'&&state.page!=='today')return;
+  const entry=e.target.closest('[data-entry],.item');
+  const id=entry?.dataset.entry||entry?.querySelector('[data-act="edit"]')?.dataset.id;
+  const r=db.get(id);if(!r||r.deleted||r.type!=='task')return;
+  e.preventDefault();
+  modal(r.title,'<div class="form">'+btn('Görevi düzenle','edit','','soft','data-id="'+esc(r.id)+'"')+btn('SRS · Aralıklı tekrar','task-srs','','primary','data-id="'+esc(r.id)+'"')+'</div>');
+});
 document.addEventListener('change',e=>{if(e.target.id==='agenda-date'&&e.target.value){state.day=e.target.value;paint();}if(e.target.id==='theme'){document.body.dataset.theme=e.target.value;localStorage.setItem('ml-theme',e.target.value);}if(e.target.id==='sounds')localStorage.setItem('ml-sound',e.target.checked?'on':'off');});
 dialog.addEventListener('close',()=>{cleanStudy();refreshSrsCount();});
 function refreshSrsCount(){const el=document.querySelector('#srs-due-count');if(!el)return;const rows=db.all(),now=Date.now();el.textContent=String(rows.filter(c=>c.type==='card'&&(!state.deck||(c.deck||'Genel')===state.deck)&&reviewDue(rows,c,now)).length);}
@@ -128,7 +137,8 @@ async function endDrag(e){
   if(e.type==='pointercancel'||!info.active)return;const t=targetAt(e);if(!t)return;
   const r=db.get(info.id);if(!r)return;
   const next=t.hasAttribute('data-dropday')?{...r,date:t.dataset.dropday}:{...r,date:state.day,time:t.dataset.time};
-  await db.change([next]);paint();tone();toast('Ajanda güncellendi.');
+  const changes=taskSrsChanges(db.all(),r,next);
+  await db.change(changes.values,changes.removes);paint();tone();toast('Ajanda güncellendi.');
 }
 for(const event of ['pointerup','pointercancel'])main.addEventListener(event,e=>endDrag(e).catch(err=>toast(err.message)));
 document.querySelector('header [data-act=search]').innerHTML=icon('search');document.querySelector('header [data-act=profile]').innerHTML=icon('profile');

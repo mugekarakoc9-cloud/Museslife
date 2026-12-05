@@ -15,7 +15,8 @@ function counter(r,d){
  if(r.type!=='habit'||!(r.quantity>1))return '';
  return '<div class="tools count"><button data-act="minus" '+attr(r)+' data-day="'+d+'" aria-label="Azalt">−</button><small>'+habitAmount(all(),r,d)+' / '+r.quantity+' '+esc(r.unit||'kez')+'</small><button data-act="plus-habit" '+attr(r)+' data-day="'+d+'" aria-label="Artır">+</button></div>';
 }
-function list(rows,d){return rows.length?'<div class="list">'+rows.map(r=>'<div class="item">'+tick(r,d)+'<div class="copy"><button data-act="edit" '+attr(r)+' class="'+(checked(all(),r,d)?'done':'')+'">'+esc(r.title)+'</button><small>'+esc(present(r))+(get(r.goal)?.title?' · '+esc(get(r.goal).title):'')+'</small></div>'+counter(r,d)+'</div>').join('')+'</div>':empty('Planında boş yer var.','İlk görevini ekleyebilir veya ajandadan bir saat seçebilirsin.');}
+const srsButton=r=>r.type==='task'&&!r.taskSrsParent?'<button class="soft" data-act="task-srs" '+attr(r)+' aria-label="Aralıklı tekrar ayarları" title="Aralıklı tekrar">'+(r.taskSrsGrade?'↻ '+r.taskSrsGrade:'↻ SRS')+'</button>':'';
+function list(rows,d){return rows.length?'<div class="list">'+rows.map(r=>'<div class="item">'+tick(r,d)+'<div class="copy"><button data-act="edit" '+attr(r)+' class="'+(checked(all(),r,d)?'done':'')+'">'+esc(r.title)+'</button><small>'+esc(present(r))+(get(r.goal)?.title?' · '+esc(get(r.goal).title):'')+'</small></div>'+counter(r,d)+srsButton(r)+'</div>').join('')+'</div>':empty('Planında boş yer var.','İlk görevini ekleyebilir veya ajandadan bir saat seçebilirsin.');}
 const dayTasks=d=>all().filter(r=>['task','habit'].includes(r.type)&&due(r,d)).sort((a,b)=>(a.time||'99').localeCompare(b.time||'99'));
 const metric=(name,n,ico,i)=>'<div class="metric"><span class="token c'+i+'">'+icon(ico)+'</span><div><small>'+esc(name)+'</small><b>'+esc(n)+'</b></div></div>';
 function chart(day){
@@ -40,7 +41,7 @@ function focusCaption(r){
 }
 function entry(r,d){
   const decorations=all().filter(x=>x.type==='pin'&&x.ref===r.id);
-  return '<div class="planitem" data-entry="'+esc(r.id)+'">'+(['task','pin'].includes(r.type)?ib('Taşımak için sürükle','drag','drag',attr(r)).replace('class="icon"','class="icon drag"'):'')+(r.type==='task'||r.type==='habit'?tick(r,d):'')+(r.type==='pin'?pinBits(r):'')+'<button class="titlebtn" data-act="edit" '+attr(r)+'><strong>'+esc(r.title||names[r.type]||r.kind)+'</strong> <small>'+esc(r.time||'')+(r.duration?' · '+r.duration+' dk':r.type==='log'&&r.kind==='Odak'?' · '+Number(r.amount||0)+' dk':'')+'</small>'+focusCaption(r)+'</button>'+decorations.map(p=>'<button data-act="edit" '+attr(p)+' aria-label="Görev süsünü düzenle">'+pinBits(p)+'</button>').join('')+'</div>';
+  return '<div class="planitem" data-entry="'+esc(r.id)+'">'+(['task','pin'].includes(r.type)?ib('Taşımak için sürükle','drag','drag',attr(r)).replace('class="icon"','class="icon drag"'):'')+(r.type==='task'||r.type==='habit'?tick(r,d):'')+(r.type==='pin'?pinBits(r):'')+'<button class="titlebtn" data-act="edit" '+attr(r)+'><strong>'+esc(r.title||names[r.type]||r.kind)+'</strong> <small>'+esc(r.time||'')+(r.duration?' · '+r.duration+' dk':r.type==='log'&&r.kind==='Odak'?' · '+Number(r.amount||0)+' dk':'')+'</small>'+focusCaption(r)+'</button>'+srsButton(r)+decorations.map(p=>'<button data-act="edit" '+attr(p)+' aria-label="Görev süsünü düzenle">'+pinBits(p)+'</button>').join('')+'</div>';
 }
 function agenda(){
   const d=state.day,rows=all().flatMap(r=>{const sleep=sleepSlice(r,d);if(sleep)return [{...r,...sleep,title:'☾ '+r.title}];if(r.type==='log'&&r.kind==='Uyku')return [];return due(r,d)&&(['task','habit'].includes(r.type)||r.type==='pin'&&!r.ref||r.type==='log'&&r.time)?[r]:[];});

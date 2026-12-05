@@ -1,5 +1,5 @@
 import {all,get,change,storeFile,dropFile,fileUrl} from './data.js';
-import {dateKey,duration,shift,sleepEndDate,sleepDuration,sleepLabel} from './model.js';
+import {dateKey,duration,shift,sleepEndDate,sleepDuration,sleepLabel,taskSrsLevels,taskSrsDates,taskSrsChanges} from './model.js';
 import {state} from './views.js';
 import {esc,btn,modal,close,toast,names} from './ui.js';
 const field=(label,name,value='',type='text',extra='')=>'<label>'+esc(label)+'<input name="'+name+'" type="'+type+'" value="'+esc(value)+'" '+extra+'></label>';
@@ -69,6 +69,8 @@ export function editor(type,initial={},onSave){
   let html=field(type==='card'?'Ön yüz':type==='pin'?'Ad (isteğe bağlı)':'Başlık','title',row.title||'', 'text',(type==='pin'?'':'required ')+'maxlength="500" autofocus');
   if(['task','habit','pin','goal','log'].includes(type))html+='<div class="cols">'+field(type==='goal'||type==='habit'?'Başlangıç':'Tarih','date',row.date,'date','required')+(['task','habit','pin','log'].includes(type)?field('Saat','time',row.time||'','time'):field('Bitiş','end',row.end||'','date'))+'</div>';
   if(type==='task')html+=field('Süre (dakika)','duration',row.duration||30,'number','min="1" max="1440" required')+area('Alt görevler (her satıra bir tane)','subs',(row.subs||[]).map(x=>x.title).join('\n'));
+  if(type==='task'&&!row.taskSrsParent)html+=select('Aralıklı tekrar (SRS)','taskSrsGrade',taskSrsLevels,String(row.taskSrsGrade||''))+'<small id="task-srs-preview" aria-live="polite"></small>';
+  if(type==='task'&&row.taskSrsParent)html+='<small>↻ SRS tekrar görevi · Ana görevden bağımsız tamamlanır.</small>';
   if(type==='habit')html+='<label>Tekrar günleri</label><div class="fit">'+['Pzt','Sal','Çar','Per','Cum','Cmt','Paz'].map((s,i)=>{const d=(i+1)%7;return '<label><input name="days" type="checkbox" value="'+d+'" '+(!row.days?.length||row.days.includes(d)?'checked':'')+'>'+s+'</label>';}).join('')+'</div>';
   if(type==='habit')html+='<div class="cols">'+field('Günlük miktar','quantity',row.quantity||1,'number','min="1" step="1" max="10000" required')+field('Birim','unit',row.unit||'kez')+'</div>';
   if(type==='pin')html+=field('Emoji','emoji',row.emoji??'✦','text','maxlength="32"')+select('Göreve tuttur','ref',[['','Bağımsız süs'],...all().filter(x=>x.type==='task').map(x=>[x.id,x.title])],row.ref||'');
@@ -87,6 +89,16 @@ export function editor(type,initial={},onSave){
   modal((names[type]||'Kayıt')+(exists?' düzenle':' ekle'),'<form id="editor" class="form">'+html+'<p class="error" role="alert"></p><div class="between">'+(exists?btn('Sil','remove','','soft'):'<span></span>')+'<button class="primary" type="submit">Kaydet</button></div></form>');
   const form=document.querySelector('#editor');
   form.querySelectorAll('button[data-act]').forEach(b=>b.type='button');
+  if(type==='task'&&!row.taskSrsParent){
+    const f=form.elements,preview=form.querySelector('#task-srs-preview');
+    const show=()=>{
+      const dates=taskSrsDates({date:f.date.value,time:f.time.value,duration:Number(f.duration.value)},f.taskSrsGrade.value);
+      preview.textContent=dates.length?'↻ '+dates.length+' tekrar · '+dates.map(x=>x.date+(x.time?' '+x.time:'')).join(' · ')+' | Tekrarlar 10 dk. Süre ve tarih düzenlenebilir.':'Tekrar planı oluşturulmayacak.';
+    };
+    for(const k of ['date','time','duration','taskSrsGrade'])f[k].addEventListener('input',show);
+    show();
+    if(initial.openTaskSrs){f.taskSrsGrade.focus();f.taskSrsGrade.scrollIntoView({block:'nearest'});}
+  }
   if(type==='log'){
     const fields=form.elements,extra=form.querySelector('#sleep-fields');
     const label=(el,txt)=>{el.parentElement.firstChild.textContent=txt;};
@@ -111,7 +123,7 @@ export function editor(type,initial={},onSave){
   form.querySelector('[data-act="remove"]')?.addEventListener('click',async e=>{
     const b=e.currentTarget;if(b.dataset.confirm!=='yes'){b.dataset.confirm='yes';b.textContent='Silmeyi onayla';return;}
     b.disabled=true;
-    try{const linked=all().filter(x=>x.ref===row.id&&['check','review','pin'].includes(x.type));await change([], [row.id,...linked.map(x=>x.id)]);for(const x of [row,...linked])if(x.file)await dropFile(x.file.id).catch(()=>{});close();onSave();toast('Silindi.');}catch(err){b.disabled=false;form.querySelector('.error').textContent=err.message;}
+    try{const linked=all().filter(x=>(x.ref===row.id&&['check','review','pin'].includes(x.type))||(x.type==='task'&&x.taskSrsParent===row.id&&!x.done));await change([], [row.id,...linked.map(x=>x.id)]);for(const x of [row,...linked])if(x.file)await dropFile(x.file.id).catch(()=>{});close();onSave();toast('Silindi.');}catch(err){b.disabled=false;form.querySelector('.error').textContent=err.message;}
   });
   form.onsubmit=async e=>{
     e.preventDefault();const submit=form.querySelector('[type=submit]');if(submit.disabled)return;submit.disabled=true;
@@ -135,7 +147,10 @@ export function editor(type,initial={},onSave){
       if(type==='log'&&next.kind==='Odak'){next.unit='dk';saveFocusLinks(form,next);}
       const file=data.get('attachment');if(file?.size){uploaded=await storeFile(file);next.file=uploaded;}
       if(type==='pin'&&!next.emoji&&!next.file&&!next.title)throw Error('Bir emoji, görsel veya ad ekle.');
-      await change([next]);if(uploaded&&row.file)await dropFile(row.file.id).catch(()=>{});
+      delete next.openTaskSrs;
+      if(type==='task'&&!next.taskSrsParent)next.taskSrsGrade=Number(data.get('taskSrsGrade')||0);
+      const changes=type==='task'?taskSrsChanges(all(),exists?row:null,next):{values:[next],removes:[]};
+      await change(changes.values,changes.removes);if(uploaded&&row.file)await dropFile(row.file.id).catch(()=>{});
       close();onSave();toast('Kaydedildi.');
     }catch(err){if(uploaded)await dropFile(uploaded.id).catch(()=>{});form.querySelector('.error').textContent=err.message;}finally{submit.disabled=false;}
   };
