@@ -41,13 +41,13 @@ export async function azureAttempt(card,report,button,{prosody=true,onResult=()=
  let mic,ctx,node,source,gain,timer,stopped=false,spoken=false,quiet=0,elapsed=0,chunks=[];
  const abort=new AbortController();
  let observer;const cleanup=()=>{observer?.disconnect();clearTimeout(timer);if(node){node.onaudioprocess=null;try{node.disconnect();}catch{}}try{source?.disconnect();gain?.disconnect();}catch{}mic?.getTracks().forEach(t=>t.stop());ctx?.close().catch(()=>{});};
- const active={button,cancel(){stopped=true;abort.abort();cleanup();if(button.isConnected){button.disabled=false;label('Azure ile konuş');}if(report.isConnected&&report.textContent.startsWith('Dinliyorum'))report.textContent='Dinleme durduruldu.';}};
+ const active={button,cancel(){stopped=true;abort.abort();cleanup();if(button.isConnected){button.disabled=false;label('Azure ile konuş');}if(report.isConnected&&/^(Dinliyorum|Mikrofon açılıyor|Azure .*yor)/.test(report.textContent))report.textContent='Dinleme durduruldu.';}};
  current=active;
  observer=new MutationObserver(()=>{if(current===active&&!isActive())stopAzure();});observer.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['open']});
  const valid=()=>current===active&&!stopped&&isActive()&&who()===owner;
  const finish=async()=>{
   if(stopped||current!==active)return;
-  if(!ctx){stopAzure();return;}
+  if(!ctx||!mic||!node){stopAzure();return;}
   const rate=ctx.sampleRate;stopped=true;cleanup();button.disabled=true;label('Puanlanıyor…','busy');
   try{
    if(!spoken||elapsed<.3)throw Error('Konuşma algılanmadı. Yeniden dene.');
@@ -58,7 +58,7 @@ export async function azureAttempt(card,report,button,{prosody=true,onResult=()=
    if(!response.ok)throw Error(result.error||'Azure değerlendirmesi alınamadı.');
    if(current!==active||!isActive()||who()!==owner)return;
    if(recognize){report.textContent='Azure · Algılanan: '+result.text;}else{showAzure(report,result);try{await change([{id:crypto.randomUUID(),type:'pronunciation-attempt',ref:card.id,date:dateKey(),at:Date.now(),expected:card.title,...result}]);}catch(e){if(report.isConnected){const p=document.createElement('small');p.textContent='Puan alındı, kayıt eşitlenemedi: '+e.message;report.append(p);}}}
-   if(current===active&&isActive()&&who()===owner){current=null;await onResult(result);}
+   if(current===active&&isActive()&&who()===owner){await onResult(result);}
   }catch(e){if(current===active&&isActive()){report.textContent=micError(e);onError(e);}}
   finally{if(current===active)current=null;if(button.isConnected&&(!current||current.button!==button)){button.disabled=false;label('Tekrar konuş');}}
  };
@@ -100,7 +100,7 @@ export function pronunciationLine(card,text){
  return '<div style="font-size:1rem;font-weight:normal;overflow-wrap:anywhere">'+esc(text)+miniMic(card,text)+'</div>';
 }
 if(typeof document!=='undefined'){
- document.addEventListener('pointerdown',e=>{if(e.target.closest?.('[data-pron-text]')){e.preventDefault();e.stopPropagation();}},true);
+ document.addEventListener('pointerdown',e=>{if(e.target.closest?.('[data-pron-text]'))e.stopPropagation();},true);
  document.addEventListener('click',e=>{
   const b=e.target.closest?.('[data-pron-text]');if(!b)return;
   e.preventDefault();e.stopPropagation();
