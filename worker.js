@@ -47,7 +47,7 @@ async function auth(req,bucket,path) {
   await bucket.delete(rate);
   return issue(bucket,p);
 }
-const allowedTypes=new Set(['task','habit','goal','note','source','book','card','log','pin','check','review','asset','listening-confusion','listening-practice','fc2-list','fc2-entry','fc2-attempt','pronunciation-attempt']);
+const allowedTypes=new Set(['task','habit','goal','note','source','book','card','log','pin','check','review','asset','listening-confusion','listening-practice','fc2-list','fc2-entry','fc2-attempt','pronunciation-attempt','pronunciation-state']);
 async function records(req,bucket,prefix){
   const key=prefix+'records.json', obj=await bucket.get(key);
   const rows=obj?await obj.json():{};
