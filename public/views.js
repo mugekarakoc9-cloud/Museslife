@@ -3,6 +3,7 @@ import {modes,overview} from './calendar.js';
 import {all,get,who} from './data.js';
 import {dateKey,week,shift,due,checked,progress,dayStats,timeMin,clock,reviewState,reviewDue,sleepSlice,sleepDuration,sleepDayMinutes,sleepLabel,habitAmount,agendaHours,sleepWeek} from './model.js';
 import {esc,icon,btn,ib,add,pretty,empty,names,sections} from './ui.js';
+import {fcView} from './flashcard2.js';
 export const state={page:'today',day:dateKey(),query:'',deck:'',timer:null,calendarMode:sessionStorage.getItem('ml-calendar')||'day'};
 const archiveBtn=(label,key)=>who()==='1'?btn(label,'archive','folder','soft','data-key="'+key+'"'):'';
 const attr=r=>'data-id="'+esc(r.id)+'"';
@@ -60,7 +61,7 @@ function card(r){
   const review=r.type==='card'?reviewState(all(),r):null;
   const status=review?(review.reviewed?'Çalışılmış'+(review.grade===1?' · Çok zor':review.grade===3?' · Çok kolay':review.grade===2?' · İyi':''):'Yeni'):'';
   const info=[r.deck,r.category,r.kind,status,r.type==='log'&&r.date,r.type==='log'&&r.kind==='Uyku'?sleepLabel(sleepDuration(r)):r.type==='log'&&r.amount?String(r.amount)+' '+(r.unit||''):'',r.target&&(r.type==='source'||r.type==='book')?(r.position||0)+' / '+r.target+' '+(r.type==='book'?'sayfa':'bölüm'):''].filter(Boolean).map(esc).join(' · ');
-  return '<article class="tile"><small>'+esc(names[r.type])+(info?' · '+info:'')+'</small><h3>'+esc(r.title)+'</h3>'+(r.body?'<p>'+esc(r.body.slice(0,150))+'</p>':'')+'<div class="tools">'+btn('Düzenle','edit','','soft',attr(r))+(r.archiveSource!==undefined?btn('Bölümler','branches','folder','soft',attr(r)):'')+(r.archiveBook!==undefined?btn('Oku','archive-read','library','soft',attr(r)):'')+(r.pages?.length?btn('Oku','reader','library','soft',attr(r)):'')+(r.file?btn('Aç','openfile','folder','soft',attr(r)):'')+'</div></article>';
+  return '<article class="tile"><small>'+esc(names[r.type])+(info?' · '+info:'')+'</small><h3>'+esc(r.title)+'</h3>'+(r.body?'<p>'+esc(r.body.slice(0,150))+'</p>':'')+'<div class="tools">'+btn('Düzenle','edit','','soft',attr(r))+(r.type==='card'?btn('Flashcard 2’ye al','fc2-add','','soft',attr(r)):'')+(r.archiveSource!==undefined?btn('Bölümler','branches','folder','soft',attr(r)):'')+(r.archiveBook!==undefined?btn('Oku','archive-read','library','soft',attr(r)):'')+(r.pages?.length?btn('Oku','reader','library','soft',attr(r)):'')+(r.file?btn('Aç','openfile','folder','soft',attr(r)):'')+'</div></article>';
 }
 export function catalog(items,blank='Henüz kayıt yok.'){return items.length?'<div class="grid">'+items.map(card).join('')+'</div>':empty(blank,'İlk kaydı üstteki ekleme düğmesinden oluşturabilirsin.');}
 export function view(){
@@ -72,6 +73,7 @@ export function view(){
   if(p==='library')return title(sections[p],archiveBtn('Okuma arşivi','books')+archiveBtn('Kaynak arşivi','sources')+add('book')+add('source'))+catalog(r.filter(x=>['book','source'].includes(x.type)));
   if(p==='notes')return title(sections[p],add('note'))+catalog(r.filter(x=>x.type==='note'));
   if(p==='logs'||p==='fitness')return title(sections[p],(p==='fitness'?btn('90 günlük plan','program','agenda')+archiveBtn('Pole atlası','atlas'):'')+(p==='fitness'&&who()==='1'?btn('P90X videoları','workouts','play'):'')+btn(p==='fitness'?'Antrenman kaydet':'Kayıt ekle','new','plus','primary','data-type="log" '+(p==='fitness'?'data-kind="Antrenman"':'')))+catalog(r.filter(x=>x.type==='log'&&(p!=='fitness'||x.kind==='Antrenman')).sort((a,b)=>b.date.localeCompare(a.date)));
+  if(p==='cards2')return fcView();
   if(p==='cards'){
     const personal=confusionPairs(r),sounds=soundStats(r);
     const personalPanel=panel('Benzer sesler · Kişisel listem','<p class="subtitle">Dinlemede karıştırdığın kelimeler otomatik birikir. Ses farkları Amerikan İngilizcesi sözlüğüne göre olası farklardır; kesin işitme ölçümü değildir.</p>'+btn('Sesleri ayırt et','personal-listening','sound','soft')+(sounds.length?'<h3>En sık karışan sesler</h3><div class="list">'+sounds.map(([s,n])=>'<p>'+esc(s)+' · '+n+' hata</p>').join('')+'</div>':'')+(personal.length?'<h3>Karıştırdığım kelimeler</h3><div class="list">'+personal.map(p=>'<div class="panel"><b>'+esc(p.expected)+' → '+esc(p.answer)+'</b><p class="subtitle">'+esc(contrastLabel(p))+' · '+p.count+' hata'+(p.attempts?' · Ayırt etme: '+p.correct+'/'+p.attempts:'')+'</p>'+((p.expectedIPA&&p.answerIPA)?'<small>/'+esc(p.expectedIPA)+'/ · /'+esc(p.answerIPA)+'/</small>':'')+'</div>').join('')+'</div>':empty('Henüz karıştırılan kelime yok.','Dinleme sırasında yanlış bir İngilizce kelime yazınca burada görünecek.')));

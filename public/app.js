@@ -7,8 +7,9 @@ import {icon,esc,sections,btn,modal,close,toast} from './ui.js';
 import {state,view,catalog} from './views.js';
 import {editor,openFile} from './forms.js';
 import {startStudy,cleanStudy,tone,personalListening} from './study.js';
+import {fcAction} from './flashcard2.js';
 const main=document.querySelector('main'),dialog=document.querySelector('dialog');
-const groups=[['Plan',['today','agenda','habits','goals']],['Koleksiyon',['library','notes','cards']],['Gelişim',['logs','fitness','chart','garden']],['Tercihler',['settings']]];
+const groups=[['Plan',['today','agenda','habits','goals']],['Koleksiyon',['library','notes','cards','cards2']],['Gelişim',['logs','fitness','chart','garden']],['Tercihler',['settings']]];
 const nav=(p,mobile=false)=>'<a href="#'+p+'" class="nav '+(state.page===p?'active':'')+'" '+(state.page===p?'aria-current="page"':'')+'>'+icon(p)+'<span>'+esc(mobile&&p==='habits'?'Rutinler':sections[p])+'</span></a>';
 function paint(){
   document.title=sections[state.page]+' · Museslife';
@@ -65,6 +66,7 @@ function importData(){
 }
 async function action(b){
   const a=b.dataset.act,r=db.get(b.dataset.id),p=b.dataset.page;
+  if(a.startsWith('fc2-')){await fcAction(b,paint);return;}
   switch(a){
     case 'new':editor(b.dataset.type,{kind:b.dataset.kind},paint);break;
     case 'edit':if(r)editor(r.type,r,paint);break;
