@@ -67,6 +67,26 @@ async function records(req,bucket,prefix){
   const saved=await bucket.put(key,body,{onlyIf:obj?{etagMatches:obj.etag}:{etagDoesNotMatch:'*'}});
   return saved?json({records:changes.map(c=>rows[c.id])}):json({error:'Eşzamanlı değişiklik. Yeniden dene.'},409);
 }
+// Both the REST (flat) and SDK-style (nested) response formats are supported.
+export function parseAzureAssessment(data,{prosody=true,audioSeconds=0}={}){
+ const best=data?.NBest?.[0];
+ if(![0,'Success'].includes(data?.RecognitionStatus)||!best)return null;
+ const num=(n,max=100)=>typeof n==='number'&&Number.isFinite(n)?Math.max(0,Math.min(max,n)):null;
+ const pick=(x,k)=>num(x?.PronunciationAssessment?.[k]??x?.[k]);
+ const seconds=n=>Number.isFinite(Number(n))&&n!=null?Math.max(0,Number(n)/1e7):null;
+ const str=(x,n=100)=>String(x??'').slice(0,n);
+ const arr=(x,n)=>Array.isArray(x)?x.slice(0,n):[];
+ const scores={accuracy:pick(best,'AccuracyScore'),fluency:pick(best,'FluencyScore'),completeness:pick(best,'CompletenessScore'),pronunciation:pick(best,'PronScore'),prosody:prosody?pick(best,'ProsodyScore'):null};
+ if(scores.accuracy===null)return null;
+ const units=(rows,key)=>arr(rows,100).map(x=>({name:str(x[key],50),accuracy:pick(x,'AccuracyScore'),offset:seconds(x.Offset),duration:seconds(x.Duration),...(key==='Phoneme'?{candidates:arr(x.PronunciationAssessment?.NBestPhonemes??x.NBestPhonemes,5).map(p=>({name:str(p.Phoneme,50),score:num(p.Score)})).filter(p=>p.name&&p.score!==null).sort((a,b)=>b.score-a.score)}:{})}));
+ const words=arr(best.Words,100).map(w=>{
+  const feedback=w.PronunciationAssessment?.Feedback??w.Feedback??{},p=feedback.Prosody??{},b=p.Break??{},i=p.Intonation??{};
+  const error=str(w.PronunciationAssessment?.ErrorType??w.ErrorType),flags=new Set([...arr(b.ErrorTypes,8),...arr(i.ErrorTypes,8)].filter(x=>['UnexpectedBreak','MissingBreak','Monotone'].includes(x)));
+  if(prosody){if((b.UnexpectedBreak?.Confidence??0)>.75)flags.add('UnexpectedBreak');if((b.MissingBreak?.Confidence??0)>.75)flags.add('MissingBreak');}
+  return {word:str(w.Word,200),accuracy:pick(w,'AccuracyScore'),error,offset:seconds(w.Offset),duration:seconds(w.Duration),syllables:units(w.Syllables,'Syllable'),phonemes:units(w.Phonemes,'Phoneme'),feedback:prosody?{flags:[...flags],breakLength:seconds(b.BreakLength),unexpectedBreak:num(b.UnexpectedBreak?.Confidence,1),missingBreak:num(b.MissingBreak?.Confidence,1),monotone:num(i.Monotone?.Confidence,1)}:null};
+ });
+ return {engine:'azure-pronunciation',text:str(best.Display||data.DisplayText,1000),lexical:str(best.Lexical,1000),scores,words,locale:'en-US',audioSeconds,speechSeconds:seconds(data.Duration),confidence:num(best.Confidence,1),snr:typeof data.SNR==='number'&&Number.isFinite(data.SNR)?data.SNR:null};
+}
 export async function api(req,env){
   const url=new URL(req.url),path=url.pathname,b=env.PRIVATE;
   if(!['GET','HEAD'].includes(req.method)&&req.headers.get('Origin')!==url.origin)return json({},403);
@@ -100,7 +120,7 @@ export async function api(req,env){
   if(path==='/api/azure/assess'&&req.method==='POST'&&s.profile==='1'){
     const region=env.AZURE_SPEECH_REGION,key=env.AZURE_SPEECH_KEY;
     if(!key||!region||!/^[a-z0-9]+$/.test(region))return json({error:'Azure Speech henüz yapılandırılmadı.'},503);
-    const text=(url.searchParams.get('text')||'').trim(),prosody=url.searchParams.get('prosody')==='1';
+    const text=(url.searchParams.get('text')||'').trim(),prosody=url.searchParams.get('prosody')!=='0';
     if(!text||text.length>500||!/^audio\/wav(;|$)/i.test(req.headers.get('content-type')||''))return json({error:'En fazla 500 karakterlik İngilizce metin ve WAV kaydı gerekli.'},400);
     const max=44+16000*2*30,body=await req.arrayBuffer();
     if(body.byteLength<44+3200||body.byteLength>max)return json({error:'Ses kaydı 30 saniyeden kısa olmalı.'},400);
@@ -110,14 +130,10 @@ export async function api(req,env){
     const header=btoa(Array.from(enc.encode(JSON.stringify(options)),x=>String.fromCharCode(x)).join(''));
     const resp=await fetch('https://'+region+'.stt.speech.microsoft.com/speech/recognition/conversation/cognitiveservices/v1?language=en-US&format=detailed',{method:'POST',headers:{'Ocp-Apim-Subscription-Key':key,'Pronunciation-Assessment':header,'Content-Type':'audio/wav; codecs=audio/pcm; samplerate=16000','Accept':'application/json'},body});
     if(!resp.ok)return json({error:resp.status===429?'Azure kotası doldu veya hız sınırı aşıldı.':resp.status===401||resp.status===403?'Azure anahtarı veya bölgesi geçersiz.':'Azure değerlendirmesi başarısız ('+resp.status+').' },resp.status===429?429:502);
-    const data=await resp.json(),best=data.NBest?.[0];
-    if(data.RecognitionStatus!=='Success'||!best)return json({error:'Konuşma algılanamadı. Tekrar dene.'},422);
-    const pick=(x,k)=>{const n=x?.PronunciationAssessment?.[k]??x?.[k];return typeof n==='number'&&Number.isFinite(n)?Math.max(0,Math.min(100,n)):null;};
-    const scores={accuracy:pick(best,'AccuracyScore'),fluency:pick(best,'FluencyScore'),completeness:pick(best,'CompletenessScore'),pronunciation:pick(best,'PronScore'),prosody:pick(best,'ProsodyScore')};
-    if(scores.accuracy===null)return json({error:'Azure telaffuz puanı döndürmedi.'},502);
-    const units=(rows,key)=>(Array.isArray(rows)?rows:[]).slice(0,150).map(x=>({name:String(x[key]||'').slice(0,50),accuracy:pick(x,'AccuracyScore')}));
-    const words=(Array.isArray(best.Words)?best.Words:[]).slice(0,100).map(w=>({word:String(w.Word||'').slice(0,200),accuracy:pick(w,'AccuracyScore'),error:String(w.PronunciationAssessment?.ErrorType??w.ErrorType??''),syllables:units(w.Syllables,'Syllable'),phonemes:units(w.Phonemes,'Phoneme')}));
-    return json({text:String(best.Display||data.DisplayText||'').slice(0,1000),scores,words,locale:'en-US',audioSeconds:(body.byteLength-44)/32000});
+    const data=await resp.json();
+    const result=parseAzureAssessment(data,{prosody,audioSeconds:(body.byteLength-44)/32000});
+    if(!result)return json({error:['Success',0].includes(data.RecognitionStatus)?'Azure telaffuz puanı döndürmedi.':'Azure konuşmayı algılayamadı. Tekrar dene.'},['Success',0].includes(data.RecognitionStatus)?502:422);
+    return json(result);
   }
   if(path==='/api/translate'&&req.method==='POST'){
     const {text}=await req.json();
@@ -134,15 +150,8 @@ export async function api(req,env){
     const audio=await env.AI.run('@cf/deepgram/aura-2-en',{text:text.trim(),speaker:'luna',encoding:'mp3'});
     return new Response(audio,{headers:{'content-type':'audio/mpeg','cache-control':'private, no-store'}});
   }
-  if(path==='/api/transcribe'&&req.method==='POST'){
-    const size=Number(req.headers.get('Content-Length')),mime=req.headers.get('Content-Type')||'';
-    if(!Number.isSafeInteger(size)||size<32||size>2000000||!/^audio\/(webm|mp4|ogg|mpeg|wav|x-wav)(;|$)/i.test(mime))return json({error:'Kısa bir ses kaydı seç.'},400);
-    if(!env.AI)return json({error:'Bulut ses tanıma kullanılamıyor.'},503);
-    const bytes=new Uint8Array(await req.arrayBuffer());let binary='';
-    for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));
-    const voice=await env.AI.run('@cf/openai/whisper-large-v3-turbo',{audio:btoa(binary),language:url.searchParams.get('lang')==='tr'?'tr':'en',task:'transcribe',vad_filter:true});
-    return json({text:String(voice?.text||'').trim()});
-  }
+  // Retired legacy transcription: never forward microphone audio to another provider.
+  if(path==='/api/transcribe'&&req.method==='POST')return json({error:'Eski ses tanıma kaldırıldı. Azure kullanmak için uygulamayı güncelle.'},410);
   if(path.startsWith('/api/collection/')&&req.method==='GET'&&s.profile==='1'){
     const name=path.slice('/api/collection/'.length);if(!/^[a-z0-9-]{1,45}$/.test(name))return json({},404);
     const manifest=await read(b,'profiles/1/catalog.json');
