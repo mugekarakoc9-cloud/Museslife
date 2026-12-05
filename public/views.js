@@ -1,3 +1,4 @@
+import {miniMic} from './azure-speech.js';
 import {confusionPairs,soundStats,contrastLabel} from './listening.js';
 import {modes,overview} from './calendar.js';
 import {all,get,who} from './data.js';
@@ -62,7 +63,7 @@ function card(r){
   const review=r.type==='card'?reviewState(all(),r):null;
   const status=review?(review.reviewed?'Çalışılmış'+(review.grade===1?' · Çok zor':review.grade===3?' · Çok kolay':review.grade===2?' · İyi':''):'Yeni'):'';
   const info=[r.deck,r.category,r.kind,status,r.type==='log'&&r.date,r.type==='log'&&r.kind==='Uyku'?sleepLabel(sleepDuration(r)):r.type==='log'&&r.amount?String(r.amount)+' '+(r.unit||''):'',r.target&&(r.type==='source'||r.type==='book')?(r.position||0)+' / '+r.target+' '+(r.type==='book'?'sayfa':'bölüm'):''].filter(Boolean).map(esc).join(' · ');
-  return '<article class="tile"><small>'+esc(names[r.type])+(info?' · '+info:'')+'</small><h3>'+esc(r.title)+'</h3>'+(r.body?'<p>'+esc(r.body.slice(0,150))+'</p>':'')+'<div class="tools">'+btn('Düzenle','edit','','soft',attr(r))+(r.type==='card'?btn('Flashcard 2’ye al','fc2-add','','soft',attr(r)):'')+(r.archiveSource!==undefined?btn('Bölümler','branches','folder','soft',attr(r)):'')+(r.archiveBook!==undefined?btn('Oku','archive-read','library','soft',attr(r)):'')+(r.pages?.length?btn('Oku','reader','library','soft',attr(r)):'')+(r.file?btn('Aç','openfile','folder','soft',attr(r)):'')+'</div></article>';
+  return '<article class="tile"><small>'+esc(names[r.type])+(info?' · '+info:'')+'</small><h3>'+esc(r.title)+(r.type==='card'?miniMic(r):'')+'</h3>'+(r.body?'<p>'+esc(r.body.slice(0,150))+'</p>':'')+'<div class="tools">'+btn('Düzenle','edit','','soft',attr(r))+(r.type==='card'?btn('Flashcard 2’ye al','fc2-add','','soft',attr(r)):'')+(r.archiveSource!==undefined?btn('Bölümler','branches','folder','soft',attr(r)):'')+(r.archiveBook!==undefined?btn('Oku','archive-read','library','soft',attr(r)):'')+(r.pages?.length?btn('Oku','reader','library','soft',attr(r)):'')+(r.file?btn('Aç','openfile','folder','soft',attr(r)):'')+'</div></article>';
 }
 export function catalog(items,blank='Henüz kayıt yok.'){return items.length?'<div class="grid">'+items.map(card).join('')+'</div>':empty(blank,'İlk kaydı üstteki ekleme düğmesinden oluşturabilirsin.');}
 export function view(){
