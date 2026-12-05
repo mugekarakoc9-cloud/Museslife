@@ -17,7 +17,8 @@ function paint(){
   document.querySelector('#side').innerHTML=groups.map(([t,ps])=>'<div class="navgroup">'+t+'</div>'+ps.map(p=>nav(p)).join('')).join('');
   document.querySelector('#bottom').innerHTML=['today','agenda','habits','goals'].map(p=>nav(p,true)).join('')+'<button class="nav" data-act="more">'+icon('more')+'<span>Diğer</span></button>';
   document.querySelector('#section').textContent=sections[state.page];document.querySelector('#who').textContent=db.who()?'Profil '+db.who():'Bu cihaz';
-  main.innerHTML=view();for(const img of main.querySelectorAll('img[data-file]'))db.fileUrl(img.dataset.file).then(url=>{if(url&&img.isConnected)img.src=url;}).catch(()=>{});
+  const disclosures=new Map([...main.querySelectorAll('details[data-ui-key]')].map(d=>[d.dataset.uiKey,d.open]));
+  main.innerHTML=view();for(const d of main.querySelectorAll('details[data-ui-key]'))if(disclosures.has(d.dataset.uiKey))d.open=disclosures.get(d.dataset.uiKey);for(const img of main.querySelectorAll('img[data-file]'))db.fileUrl(img.dataset.file).then(url=>{if(url&&img.isConnected)img.src=url;}).catch(()=>{});
   updateClock();
 }
 const focusKey=()=> 'ml-focus-'+(db.who()||'device');
@@ -119,7 +120,7 @@ main.addEventListener('contextmenu',e=>{
   e.preventDefault();
   modal(r.title,'<div class="form">'+btn('Görevi düzenle','edit','','soft','data-id="'+esc(r.id)+'"')+btn('SRS · Aralıklı tekrar','task-srs','','primary','data-id="'+esc(r.id)+'"')+'</div>');
 });
-document.addEventListener('change',e=>{if(e.target.id==='agenda-date'&&e.target.value){state.day=e.target.value;paint();}if(e.target.id==='theme'){document.body.dataset.theme=e.target.value;localStorage.setItem('ml-theme',e.target.value);}if(e.target.id==='sounds')localStorage.setItem('ml-sound',e.target.checked?'on':'off');});
+document.addEventListener('change',e=>{if(e.target.matches('[data-ui-deck]')){state.deck=e.target.value;paint();return;}if(e.target.matches('[data-ui-fc2-filter]')){fcAction({dataset:{act:'fc2-filter',id:e.target.value}},paint).catch(err=>toast(err.message));return;}if(e.target.id==='agenda-date'&&e.target.value){state.day=e.target.value;paint();}if(e.target.id==='theme'){document.body.dataset.theme=e.target.value;localStorage.setItem('ml-theme',e.target.value);}if(e.target.id==='sounds')localStorage.setItem('ml-sound',e.target.checked?'on':'off');});
 dialog.addEventListener('close',()=>{cleanStudy();refreshSrsCount();});
 function refreshSrsCount(){const el=document.querySelector('#srs-due-count');if(!el)return;const rows=db.all(),now=Date.now();el.textContent=String(rows.filter(c=>c.type==='card'&&(!state.deck||(c.deck||'Genel')===state.deck)&&reviewDue(rows,c,now)).length);}
 setInterval(refreshSrsCount,5000);document.addEventListener('visibilitychange',refreshSrsCount);

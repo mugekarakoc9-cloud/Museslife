@@ -12,6 +12,7 @@ async def main():
    await page.locator('main [data-act=new][data-type='+kind+']').first.click();await page.locator('[name=title]').fill(title)
    for key,val in fields.items():
     el=page.locator('#editor [name='+key+']')
+    await el.evaluate("e=>{for(let p=e.parentElement;p;p=p.parentElement)if(p.tagName==='DETAILS')p.open=true}")
     if await el.evaluate('e=>e.tagName')=='SELECT':await el.select_option(label=val)
     else:await el.fill(val)
    await page.locator('#editor button[type=submit]').click();await page.locator('dialog').wait_for(state='hidden')
@@ -23,6 +24,9 @@ async def main():
   await page.locator('[data-act=plus-habit]').click();await page.get_by_text('1 / 2 bardak').wait_for();await page.locator('[data-act=plus-habit]').click();await page.get_by_text('2 / 2 bardak').wait_for()
   await go('goals');await page.get_by_text('2 / 4 adım').wait_for()
   await go('cards');await new('card','book',{'body':'kitap'});await new('card','table',{'body':'masa'})
+  await page.locator('[data-ui-deck]').select_option('Genel');assert await page.locator('.ml-card-more').count()==2
+  await page.locator('.ml-card-more summary').first.click();assert await page.locator('.ml-card-more').first.evaluate('e=>e.open')
+  await page.locator('[data-ui-deck]').select_option('');assert await page.locator('.ml-card-more').first.evaluate('e=>e.open')
   await page.get_by_text('Eşleştirme',exact=True).click()
   await page.locator('[data-side=front]').first.wait_for();assert await page.locator('[data-side=front]').count()==2
   for el in await page.locator('[data-side=front]').all():

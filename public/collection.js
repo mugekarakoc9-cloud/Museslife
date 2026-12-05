@@ -60,9 +60,9 @@ export async function readArchived(r,paint){
 export async function sourceTree(r,paint){
  const nodes=await collection('source-'+r.archiveSource),flat=[];
  function tree(ns,depth=0){return ns.map((n,i)=>{const index=flat.push(n)-1,id=String(n.id||index),has=n.children?.length,done=r.completedUnits?.includes(id);
-  const line='<div class="source-row"><button class="tick '+(done?'on':'')+'" data-complete="'+index+'" aria-pressed="'+!!done+'" aria-label="'+esc(n.title)+' tamamla">'+(done?'✓':'')+'</button><span>'+esc(n.title)+'</span>'+btn('Planla','plan','','soft','data-unit="'+index+'"')+'</div>';
+  const line='<div class="source-row"><button class="tick '+(done?'on':'')+'" data-complete="'+index+'" aria-pressed="'+!!done+'" aria-label="'+esc(n.title)+' tamamla">'+(done?'✓':'')+'</button><span>'+esc(has?'Ana bölüm':n.title)+'</span>'+btn('Planla','plan','','soft','data-unit="'+index+'"')+'</div>';
   return has?'<details '+(depth===0&&ns.length===1?'open':'')+'><summary>'+esc(n.title)+'</summary>'+line+tree(n.children,depth+1)+'</details>':line;}).join('');}
- modal(r.title,'<div id="source-tree">'+tree(nodes)+'</div>');const host=document.querySelector('#source-tree');
+ modal(r.title,'<div id="source-tree" class="ml-source-tree">'+tree(nodes)+'</div>');const host=document.querySelector('#source-tree');
  host.onclick=async e=>{const b=e.target.closest('[data-complete],[data-unit]');if(!b)return;const n=flat[Number(b.dataset.complete??b.dataset.unit)],unit=String(n.id||flat.indexOf(n));try{
   if(b.dataset.unit!==undefined){const id=await stable('unit_task_',r.id+'/'+unit);editor('task',get(id)||{id,title:n.title,goal:r.goal,sourceRef:r.id,unitRef:unit,body:r.title,date:dateKey()},paint);return;}
   b.disabled=true;const current=get(r.id),units=new Set(current.completedUnits||[]);if(units.has(unit))units.delete(unit);else units.add(unit);
