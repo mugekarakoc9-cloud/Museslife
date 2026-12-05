@@ -86,6 +86,7 @@ export function editor(type,initial={},onSave){
   if(type==='note'||type==='source'||type==='book')html+=field('Klasör','category',row.category||'');
   if(type!=='pin')html+=area(type==='card'?'Arka yüz':'Notlar','body',row.body||'',type==='card'?'required maxlength="60000"':'maxlength="60000"');
   if(['pin','book','source','note','log'].includes(type))html+='<label>'+(type==='pin'?'Galeriden görsel veya GIF':'Dosya ekle')+'<input name="attachment" type="file" '+(type==='pin'?'accept="image/png,image/jpeg,image/gif,image/webp,image/avif"':'accept="image/*,audio/*,video/*,.pdf,.txt,.epub,.zip"')+'></label>'+(row.file?'<small>'+esc(row.file.name)+'</small>':'')+(type==='pin'&&row.mediaSource?.url?.startsWith('https://commons.wikimedia.org/')?'<small>Kaynak: <a target="_blank" rel="noopener noreferrer" href="'+esc(row.mediaSource.url)+'">'+esc(row.mediaSource.license||'Wikimedia Commons')+'</a> · '+esc(row.mediaSource.artist||'')+'</small>':'');
+  if(type==='pin')html+='<label class="fit"><input type="checkbox" name="saveSticker"> Seçilen görseli Stickerlarım arşivine de kaydet</label>';
   if(type==='task'&&row.subs?.length)html+='<div class="fit">'+row.subs.map((x,i)=>'<label><input name="subDone" type="checkbox" value="'+i+'" '+(x.done?'checked':'')+'>'+esc(x.title)+'</label>').join('')+'</div>';
   modal((names[type]||'Kayıt')+(exists?' düzenle':' ekle'),'<form id="editor" class="form">'+html+'<p class="error" role="alert"></p><div class="ml-form-footer">'+(exists?btn('Sil','remove','','ml-danger'):'')+'<button class="primary" type="submit">Kaydet</button></div></form>');
   const form=document.querySelector('#editor');
@@ -134,7 +135,7 @@ export function editor(type,initial={},onSave){
   });
   form.onsubmit=async e=>{
     e.preventDefault();const submit=form.querySelector('[type=submit]');if(submit.disabled)return;submit.disabled=true;
-    let uploaded;
+    let uploaded,archiveFile,saved=false;
     try{
       const data=new FormData(form),next={...row,type,id:row.id||crypto.randomUUID()};
       for(const key of ['title','date','end','time','body','emoji','ref','goal','category','unit','kind','until','untilDate','deck','lang'])if(data.has(key))next[key]=String(data.get(key)).trim();
@@ -156,13 +157,15 @@ export function editor(type,initial={},onSave){
       if(type==='pin'&&next.ref){const target=get(next.ref);if(!target||target.deleted||target.type!=='task')throw Error('Bağlı görev artık mevcut değil.');next.date=target.date;next.time=target.time||'';}
       if(picked){if(picked.emoji||picked.clear){delete next.file;delete next.mediaSource;delete next.mediaQuery;}else{next.emoji='';next.mediaQuery=picked.query||'';if(picked.source)next.mediaSource={url:picked.source,license:picked.license,artist:picked.artist};else delete next.mediaSource;}}
       const file=picked?await media.selectedFile():data.get('attachment');if(file?.size){uploaded=await storeFile(file);next.file=uploaded;}
+      let archiveRecord;
+      if(type==='pin'&&file?.size&&data.has('saveSticker')&&!picked?.personal){archiveFile=await storeFile(file);archiveRecord={id:crypto.randomUUID(),type:'asset',title:next.title||picked?.title||file.name,category:'Stickerlarım',date:next.date,file:archiveFile,mediaQuery:next.mediaQuery||'',...(next.mediaSource?{mediaSource:next.mediaSource}:{})};}
       if(type==='pin'&&!next.emoji&&!next.file&&!next.title)throw Error('Bir emoji, görsel veya ad ekle.');
       delete next.openTaskSrs;
       if(type==='task'&&!next.taskSrsParent)next.taskSrsGrade=Number(data.get('taskSrsGrade')||0);
       const changes=type==='task'?taskSrsChanges(all(),exists?row:null,next):{values:[next],removes:[]};
-      await change(changes.values,changes.removes);if(row.file&&(uploaded||!next.file))await dropFile(row.file.id).catch(()=>{});
+      if(archiveRecord)changes.values.push(archiveRecord);await change(changes.values,changes.removes);saved=true;if(row.file&&(uploaded||!next.file))await dropFile(row.file.id).catch(()=>{});
       close();onSave();toast('Kaydedildi.');
-    }catch(err){if(uploaded)await dropFile(uploaded.id).catch(()=>{});form.querySelector('.error').textContent=err.message;}finally{submit.disabled=false;}
+    }catch(err){if(!saved){if(uploaded)await dropFile(uploaded.id).catch(()=>{});if(archiveFile)await dropFile(archiveFile.id).catch(()=>{});}form.querySelector('.error').textContent=err.message;}finally{submit.disabled=false;}
   };
 }
 export async function openFile(row){

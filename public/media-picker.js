@@ -33,7 +33,7 @@ async function online(query,kind,signal){
 }
 export function mountMedia(form,row){
  const host=form.querySelector('#ml-media'),f=form.elements,upload=f.attachment;
- let tab='all',category='',selection=null,controller=null,ticket=0;
+ let tab='all',category='',selection=null,controller=null,ticket=0,debounce;
  const search=el('input');search.type='search';search.placeholder='Balık, kedi, kahve…';search.setAttribute('aria-label','Emoji, sticker ve GIF ara');search.maxLength=100;
  const tabs=el('div','ml-media-tabs'),cats=el('div','ml-media-cats'),preview=el('div','ml-media-preview'),body=el('div','ml-media-results'),status=el('small','ml-media-status');status.setAttribute('aria-live','polite');
  const onlineButton=button('İnternette ara','soft',()=>draw(true));
@@ -51,7 +51,7 @@ export function mountMedia(form,row){
   else if(!item&&row.file){const img=el('img');img.alt=row.file.name;fileUrl(row.file.id).then(u=>{if(u&&img.isConnected)img.src=u;}).catch(()=>{});preview.append(img);}
   else if(!item&&f.emoji.value)preview.append(el('span','ml-media-big',f.emoji.value));
   else preview.append(el('small','','Henüz seçim yok'));
-  if(item?.license){const a=el('a','',item.license);a.href=item.source;a.target='_blank';a.rel='noopener noreferrer';preview.append(a);}
+  if(item?.license&&safeUrl(item.source,'commons.wikimedia.org')){const a=el('a','',item.license);a.href=item.source;a.target='_blank';a.rel='noopener noreferrer';preview.append(a);}
   if(item||row.file||f.emoji.value)preview.append(button('×','ml-media-clear',()=>choose({clear:true})));
  }
  function heading(text){body.append(el('h3','ml-media-heading',text));}
@@ -64,7 +64,7 @@ export function mountMedia(form,row){
  async function draw(remote=false){
   const id=++ticket;controller?.abort();controller=null;body.replaceChildren();status.textContent='';const q=search.value.trim();
   tabs.replaceChildren(...tabsList.map(([k,t])=>{const b=button(t,'',()=>{tab=k;category='';draw(k==='gif'||k==='sticker');});b.setAttribute('aria-pressed',String(tab===k));return b;}));
-  cats.replaceChildren(...groups.map(([k])=>{const b=button(k,'',()=>{category=category===k?'':k;if(tab==='gif'||tab==='sticker'){search.value=category||'';draw(true);}else{search.value='';draw();}});b.setAttribute('aria-pressed',String(category===k));return b;}));
+  cats.replaceChildren(...groups.map(([k])=>{const b=button(k,'',()=>{category=category===k?'':k;if(tab==='gif'||tab==='sticker'){search.value=category||'';draw(true);}else{search.value='';draw(tab==='all'&&!!category);}});b.setAttribute('aria-pressed',String(category===k));return b;}));
   if(tab==='all'||tab==='emoji'){
    const found=searchEmoji(q,category);heading('Emojiler');const g=grid('emoji-grid');
    for(const item of found){const b=button(item.emoji,'',()=>choose(item));b.title=item.terms;b.setAttribute('aria-label',item.terms);g.append(b);}
@@ -72,12 +72,12 @@ export function mountMedia(form,row){
   }
   if(['all','mine','sticker','gif'].includes(tab)){
    const items=personal(q).filter(r=>tab!=='gif'||r.file.mime==='image/gif');heading('Stickerlarım');const g=grid();
-   for(const r of items){const item={personal:r.file,title:r.title||r.file.name,query:r.mediaQuery||q};const img=imageTile(g,item);fileUrl(r.file.id).then(u=>{if(u){item.thumb=u;if(img.isConnected)img.src=u;}}).catch(()=>{});}
+   for(const r of items){const item={personal:r.file,title:r.title||r.file.name,query:r.mediaQuery||q,source:r.mediaSource?.url,license:r.mediaSource?.license,artist:r.mediaSource?.artist};const img=imageTile(g,item);fileUrl(r.file.id).then(u=>{if(u){item.thumb=u;if(img.isConnected)img.src=u;}}).catch(()=>{});}
    if(!items.length)g.append(el('small','','Bu aramaya uygun kayıtlı sticker yok. Galeriden ekleyebilirsin.'));
   }
   if(tab==='emoji'||tab==='mine')return;
-  if(!remote){status.textContent='GIF ve açık lisanslı stickerlar için İnternette ara seç.';return;}
-  const query=q||'cat';controller=new AbortController();status.textContent='İnternet sonuçları aranıyor…';
+  if(!remote){status.textContent='Bir kelime yaz veya kategoriyi seç. İnternet sonuçları da aranabilir.';return;}
+  const query=q||category||'cat';controller=new AbortController();status.textContent='İnternet sonuçları aranıyor…';
   try{
    const kinds=tab==='gif'?['gif']:tab==='sticker'?['sticker']:['sticker','gif'];
    let count=0;
@@ -85,8 +85,8 @@ export function mountMedia(form,row){
    status.textContent=count?'Wikimedia Commons · Lisans bilgisi seçimle kaydedilir.':'İnternette eşleşme bulunamadı.';
   }catch(e){if(id===ticket&&e.name!=='AbortError')status.textContent=e.message+' Yerel emojiler ve stickerlar kullanılabilir.';}
  }
- search.addEventListener('input',()=>{category='';draw();});
- search.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();draw(true);}});
+ search.addEventListener('input',()=>{category='';clearTimeout(debounce);draw();if(search.value.trim()&&['all','gif','sticker'].includes(tab))debounce=setTimeout(()=>{if(host.isConnected)draw(true);},650);});
+ search.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();clearTimeout(debounce);draw(true);}});
  upload.addEventListener('change',()=>{if(upload.files[0]){selection={local:upload.files[0],query:search.value.trim()};f.emoji.value='';showPreview();}});
  f.emoji.addEventListener('input',()=>{selection={emoji:f.emoji.value};upload.value='';showPreview();});
  showPreview();draw();

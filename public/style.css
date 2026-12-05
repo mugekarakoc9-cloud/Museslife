@@ -144,7 +144,7 @@ dialog:has(#ps-studio) .dialog-head{border-bottom:0}
 .slotbody{position:relative;padding-right:38px}
 .slotbody>[data-act=pin-at]{position:absolute;right:4px;top:4px;width:30px;height:30px;min-width:30px;min-height:30px;opacity:.55}
 .slotbody>[data-act=pin-at]:hover,.slotbody>[data-act=pin-at]:focus-visible{opacity:1}
-[data-act=pin-task]{width:30px;height:30px;min-width:30px;min-height:30px;flex:none}
+.planitem>[data-act=pin-task],.item>[data-act=pin-task]{width:30px;height:30px;min-width:30px;min-height:30px;flex:none}
 .planitem img,.ml-attached-pin img{object-fit:contain;width:38px;height:38px;vertical-align:middle}
 .ml-attached-pin{min-width:32px;padding:2px}
 @media(max-width:520px){.ml-media-search .soft{font-size:.73rem;padding:7px}.ml-media-results{max-height:30dvh}.ml-media-grid{grid-template-columns:repeat(auto-fill,minmax(64px,1fr))}.planitem{flex-wrap:wrap}}
