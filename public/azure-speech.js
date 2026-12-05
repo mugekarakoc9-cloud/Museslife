@@ -4,9 +4,9 @@ import {dateKey} from './model.js';
 import {esc,icon} from './ui.js';
 
 // Capture only while a pronunciation exercise is active. No raw audio is persisted.
-let current=null,starting=false,epoch=0;
+let current=null;
 export function stopAzure(){
- epoch++;const active=current;if(!active)return;current=null;active.cancel();
+ const active=current;if(!active)return;current=null;active.cancel();
 }
 export function wav16(chunks,rate){
  const size=chunks.reduce((n,c)=>n+c.length,0),samples=new Float32Array(size);let p=0;
@@ -27,15 +27,11 @@ export function showAzure(report,result){
  report.innerHTML='<div class="form"><h3>Azure · Telaffuz değerlendirmesi</h3><p>Algılanan: '+esc(result.text||'')+'</p>'+scoreRow('Genel',s.pronunciation)+scoreRow('Doğruluk',s.accuracy)+scoreRow('Akıcılık',s.fluency)+scoreRow('Tamlık',s.completeness)+scoreRow('Vurgu ve tonlama',s.prosody)+(result.words||[]).map(w=>'<div class="item" style="display:block"><b>'+esc(w.word)+' '+(num(w.accuracy)===null?'':Math.round(w.accuracy)+'/100')+'</b>'+(w.error&&w.error!=='None'?'<small> · '+esc(names[w.error]||w.error)+'</small>':'')+(w.syllables?.length?'<div class="tools">'+w.syllables.map(p=>'<span style="padding:4px">'+esc(p.name)+' '+(num(p.accuracy)===null?'':Math.round(p.accuracy))+'</span>').join('')+'</div>':'')+(w.phonemes?.length?'<div class="tools" aria-label="Fonem puanları">'+w.phonemes.map(p=>'<span style="border:1px solid currentColor;border-radius:7px;padding:4px;color:'+(num(p.accuracy)===null?'inherit':p.accuracy<60?'#d94646':p.accuracy<80?'#c38620':'#24945d')+'">'+esc(p.name)+' '+(num(p.accuracy)===null?'':Math.round(p.accuracy))+'</span>').join('')+'</div>':'')+'</div>').join('')+'</div>';
 }
 export async function azureAttempt(card,report,button,{prosody=false,onResult=()=>{},isActive=()=>true,compact=false}={}){
- if(starting)return;
  if(current){const same=current.button===button;stopAzure();if(same)return;}
  const owner=who();if(owner!=='1')throw Error('Azure yalnızca ana bulut profilinde kullanılabilir.');
- if(!navigator.mediaDevices?.getUserMedia||!window.AudioContext)throw Error('Bu cihazda mikrofon kaydı desteklenmiyor.');
- const ticket=++epoch;const label=(text,state='idle')=>{if(compact){button.innerHTML=icon(state==='listening'?'stop':'mic',14);button.title=text;button.setAttribute('aria-label',text);button.setAttribute('aria-pressed',String(state==='listening'));button.style.color=state==='listening'?'#dc2626':'';}else button.textContent=text;};
- starting=true;button.disabled=true;
- let status;try{status=await request('azure/status');}finally{starting=false;if(button.isConnected)button.disabled=false;}
- if(ticket!==epoch||!isActive())return;
- if(!status.configured)throw Error('Azure henüz bağlı değil. Cloudflare Speech anahtarı ve bölgesi ayarlanmalı.');
+ if(!window.isSecureContext)throw Error('Mikrofon için uygulamayı HTTPS üzerinden aç.');
+ if(!navigator.mediaDevices?.getUserMedia||!window.AudioContext)throw Error('Bu tarayıcı mikrofon kaydını desteklemiyor. Museslife bağlantısını doğrudan Chrome’da aç.');
+ const label=(text,state='idle')=>{if(compact){button.innerHTML=icon(state==='listening'?'stop':'mic',14);button.title=text;button.setAttribute('aria-label',text);button.setAttribute('aria-pressed',String(state==='listening'));button.style.color=state==='listening'?'#dc2626':'';}else button.textContent=text;};
  let mic,ctx,node,source,gain,timer,stopped=false,spoken=false,quiet=0,elapsed=0,chunks=[];
  const abort=new AbortController();
  let observer;const cleanup=()=>{observer?.disconnect();clearTimeout(timer);if(node){node.onaudioprocess=null;try{node.disconnect();}catch{}}try{source?.disconnect();gain?.disconnect();}catch{}mic?.getTracks().forEach(t=>t.stop());ctx?.close().catch(()=>{});};
@@ -60,10 +56,13 @@ export async function azureAttempt(card,report,button,{prosody=false,onResult=()
   finally{if(current===active)current=null;if(button.isConnected){button.disabled=false;label('Tekrar konuş');}}
  };
  try{
-  label('Dinlemeyi durdur','listening');report.textContent='Mikrofon açılıyor…';
+  label('Dinlemeyi durdur','listening');report.textContent='Mikrofon açılıyor… İzin sorulursa İzin ver seç.';
+  // Request microphone directly from the tap, before any network await.
   mic=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true}});
   if(!valid()){cleanup();return;}
   ctx=new AudioContext();await ctx.resume();if(!valid()){cleanup();return;}
+  const status=await request('azure/status');if(!valid()){cleanup();return;}
+  if(!status.configured)throw Error('Mikrofon açık, ancak Azure henüz bağlı değil. Cloudflare Speech anahtarı ve bölgesi ayarlanmalı.');
   source=ctx.createMediaStreamSource(mic);node=ctx.createScriptProcessor(4096,1,1);gain=ctx.createGain();gain.gain.value=0;source.connect(node);node.connect(gain);gain.connect(ctx.destination);
   report.textContent='Dinliyorum… Konuşmayı bitirdiğinde otomatik puanlanacak.';
   node.onaudioprocess=e=>{
@@ -75,9 +74,13 @@ export async function azureAttempt(card,report,button,{prosody=false,onResult=()
    if((spoken&&quiet>=1.2)||elapsed>=25||(!spoken&&elapsed>=8))void finish();
   };
   timer=setTimeout(finish,26000);
- }catch(e){if(current===active){stopAzure();report.textContent=e.message||'Mikrofon açılamadı.';}}
+ }catch(e){if(current===active){stopAzure();report.textContent=micError(e);}}
 }
 
+export function micError(e){
+ const errors={NotAllowedError:'Mikrofon izni engellendi. Chrome’da adres çubuğundaki site ayarlarından Mikrofon → İzin ver seç. Android Ayarlar → Uygulamalar → Chrome → İzinler → Mikrofon ve hızlı ayarlardaki Mikrofon erişimini de kontrol et. Uygulama içi tarayıcı yerine doğrudan Chrome’da aç.',PermissionDeniedError:'Mikrofon izni reddedildi. Chrome site ayarlarından ve Android uygulama izinlerinden mikrofonu aç.',NotFoundError:'Mikrofon bulunamadı. Cihazın mikrofon bağlantısını kontrol et.',NotReadableError:'Mikrofon açılamadı. Mikrofonu kullanan diğer uygulamaları kapatıp tekrar dene.',AbortError:'Mikrofon kaydı kesildi. Yeniden dene.',SecurityError:'Tarayıcı mikrofon erişimini engelliyor. Uygulamayı doğrudan HTTPS adresinde Chrome ile aç.'};
+ return errors[e?.name]||e?.message||'Mikrofon açılamadı.';
+}
 export function miniMic(card,text=card.title){
  const target=String(text||'').trim();
  if(who()!=='1'||(card.lang||'en-US').toLowerCase().startsWith('tr')||!target||target.length>500)return '';
