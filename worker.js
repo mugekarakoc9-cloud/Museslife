@@ -84,6 +84,19 @@ export async function api(req,env){
   if(path==='/api/azure/status'&&req.method==='GET'&&s.profile==='1'){
     return json({configured:Boolean(env.AZURE_SPEECH_KEY&&/^[a-z0-9]+$/.test(env.AZURE_SPEECH_REGION||''))});
   }
+  if(path==='/api/azure/recognize'&&req.method==='POST'&&s.profile==='1'){
+    const region=env.AZURE_SPEECH_REGION,key=env.AZURE_SPEECH_KEY;
+    if(!key||!region||!/^[a-z0-9]+$/.test(region))return json({error:'Azure Speech henüz yapılandırılmadı.'},503);
+    const lang=url.searchParams.get('lang')==='tr-TR'?'tr-TR':'en-US',body=await req.arrayBuffer();
+    if(body.byteLength<3244||body.byteLength>960044||!/^audio\/wav(;|$)/i.test(req.headers.get('content-type')||''))return json({error:'Kısa WAV kaydı gerekli.'},400);
+    const v=new DataView(body);
+    if(v.getUint32(0,false)!==0x52494646||v.getUint32(8,false)!==0x57415645||v.getUint16(20,true)!==1||v.getUint16(22,true)!==1||v.getUint32(24,true)!==16000||v.getUint16(34,true)!==16||v.getUint32(40,true)!==body.byteLength-44)return json({error:'16 kHz mono PCM WAV gerekli.'},400);
+    const resp=await fetch('https://'+region+'.stt.speech.microsoft.com/speech/recognition/conversation/cognitiveservices/v1?language='+lang+'&format=detailed',{method:'POST',headers:{'Ocp-Apim-Subscription-Key':key,'Content-Type':'audio/wav; codecs=audio/pcm; samplerate=16000','Accept':'application/json'},body});
+    if(!resp.ok)return json({error:'Azure ses tanıma hatası ('+resp.status+').'},resp.status===429?429:502);
+    const data=await resp.json(),text=String(data.NBest?.[0]?.Display||data.DisplayText||'').trim();
+    if(data.RecognitionStatus!=='Success'||!text)return json({error:'Konuşma algılanamadı. P ile tekrar dene.'},422);
+    return json({text,locale:lang});
+  }
   if(path==='/api/azure/assess'&&req.method==='POST'&&s.profile==='1'){
     const region=env.AZURE_SPEECH_REGION,key=env.AZURE_SPEECH_KEY;
     if(!key||!region||!/^[a-z0-9]+$/.test(region))return json({error:'Azure Speech henüz yapılandırılmadı.'},503);

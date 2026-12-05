@@ -84,13 +84,14 @@ export function micError(e){
 export function miniMic(card,text=card.title){
  const target=String(text||'').trim();
  if(who()!=='1'||(card.lang||'en-US').toLowerCase().startsWith('tr')||!target||target.length>500)return '';
- return '<span class="mini-pron" style="display:inline-block;vertical-align:middle;font-size:14px;font-weight:normal"><button type="button" data-pron-text="'+esc(target)+'" data-pron-ref="'+esc(card.id||'')+'" aria-label="Telaffuzunu puanla" aria-pressed="false" title="Telaffuzunu puanla" style="display:inline-grid;place-items:center;vertical-align:middle;width:44px;height:44px;min-width:0;padding:0;border:0;border-radius:50%;background:transparent;color:inherit">'+icon('mic',14)+'</button></span>';
+ return '<span class="mini-pron" style="display:inline-block;vertical-align:middle;font-size:14px;font-weight:normal"><button type="button" data-pron-text="'+esc(target)+'" data-pron-ref="'+esc(card.id||'')+'" aria-label="Telaffuzunu puanla" aria-pressed="false" title="Telaffuzunu puanla" style="display:inline-grid;place-items:center;vertical-align:middle;user-select:none;-webkit-user-select:none;touch-action:manipulation;width:44px;height:44px;min-width:0;padding:0;border:0;border-radius:50%;background:transparent;color:inherit">'+icon('mic',14)+'</button></span>';
 }
 export function pronunciationLine(card,text){
  if(!String(text||'').trim())return '';
  return '<div style="font-size:1rem;font-weight:normal;overflow-wrap:anywhere">'+esc(text)+miniMic(card,text)+'</div>';
 }
 if(typeof document!=='undefined'){
+ document.addEventListener('pointerdown',e=>{if(e.target.closest?.('[data-pron-text]')){e.preventDefault();e.stopPropagation();}},true);
  document.addEventListener('click',e=>{
   const b=e.target.closest?.('[data-pron-text]');if(!b)return;
   e.preventDefault();e.stopPropagation();
