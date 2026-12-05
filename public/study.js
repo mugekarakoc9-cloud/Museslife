@@ -107,7 +107,7 @@ function enableListeningNext(container,advance){
 
 export function startStudy(deck,mode,onEnd){
   const cards=all().filter(c=>c.type==='card'&&(!deck||(c.deck||'Genel')===deck)),queue=shuffled(mode==='Tekrar'?cards.filter(c=>reviewDue(all(),c)):cards);
-  let index=0,azureProsody=false,azureAdvance;
+  let index=0,azureProsody=false,azureAutoNext=false,azureAdvance;
   function draw(){
     clearTimeout(azureAdvance);
     cleanStudy();
@@ -117,11 +117,12 @@ export function startStudy(deck,mode,onEnd){
     }
     if(index>=queue.length){modal('Oturum tamamlandı','<p class="subtitle">'+(index?index+' kart çalışıldı.':'Bugün tekrar edilecek kart yok.')+'</p>'+btn('Kapat','close'));onEnd();return;}
     const c=queue[index],opts=shuffled([...new Set([c.body,...shuffled(cards.filter(x=>x.id!==c.id)).map(x=>x.body)])].slice(0,4));
-    modal(mode,'<div class="study">'+voiceToolbar(mode==='Telaffuz')+'<small>'+esc(deck||'Tüm listeler')+' · '+(index+1)+' / '+queue.length+'</small><strong>'+esc(mode==='Dinleme'?'Dinle ve yaz':c.title)+(!['Dinleme','Telaffuz'].includes(mode)?miniMic(c):'')+'</strong><div class="tools">'+btn('Dinle','voice','sound')+(who()&&!(c.lang||'en').startsWith('tr')?btn('Buluttan dinle','cloud-voice','sound'):'')+'</div><div id="answer" style="margin:16px 0">'+(['Yazma','Dinleme'].includes(mode)?'<form id="typed" class="form"><label>'+ (mode==='Dinleme'?'Duyduğun kelime':'Arka yüzdeki yanıt')+'<input name="answer" autocomplete="off" required></label><button class="soft">Kontrol et</button></form>':mode==='Test'&&opts.length>1?'<div class="tools">'+opts.map(v=>btn(v,'choice','','soft','data-answer="'+esc(v)+'"')).join('')+'</div>':btn('Yanıtı göster','reveal'))+'</div>'+(mode==='Telaffuz'&&who()==='1'&&!(c.lang||'en').startsWith('tr')?'<div class="form"><label><input id="azure-prosody" type="checkbox" '+(azureProsody?'checked':'')+'> Vurgu ve tonlama (ek ücret olabilir)</label><label><input id="azure-autonext" type="checkbox"> 2,5 saniye sonra otomatik sonraki kart</label></div>':'')+'<div id="heard" role="status"></div><div id="grade" class="tools"></div></div>');
+    modal(mode,'<div class="study">'+voiceToolbar(mode==='Telaffuz')+'<small>'+esc(deck||'Tüm listeler')+' · '+(index+1)+' / '+queue.length+'</small><strong>'+esc(mode==='Dinleme'?'Dinle ve yaz':c.title)+(!['Dinleme','Telaffuz'].includes(mode)?miniMic(c):'')+'</strong><div class="tools">'+btn('Dinle','voice','sound')+(who()&&!(c.lang||'en').startsWith('tr')?btn('Buluttan dinle','cloud-voice','sound'):'')+'</div><div id="answer" style="margin:16px 0">'+(['Yazma','Dinleme'].includes(mode)?'<form id="typed" class="form"><label>'+ (mode==='Dinleme'?'Duyduğun kelime':'Arka yüzdeki yanıt')+'<input name="answer" autocomplete="off" required></label><button class="soft">Kontrol et</button></form>':mode==='Test'&&opts.length>1?'<div class="tools">'+opts.map(v=>btn(v,'choice','','soft','data-answer="'+esc(v)+'"')).join('')+'</div>':btn('Yanıtı göster','reveal'))+'</div>'+(mode==='Telaffuz'&&who()==='1'&&!(c.lang||'en').startsWith('tr')?'<div class="form"><label><input id="azure-prosody" type="checkbox" '+(azureProsody?'checked':'')+'> Vurgu ve tonlama (ek ücret olabilir)</label><label><input id="azure-autonext" type="checkbox" '+(azureAutoNext?'checked':'')+'> 2,5 saniye sonra otomatik sonraki kart</label></div>':'')+'<div id="heard" role="status"></div><div id="grade" class="tools"></div></div>');
     const container=document.querySelector('.study'),answer=container.querySelector('#answer'),grade=container.querySelector('#grade');
     let advancing=false,voiceControl,answered=false,voiceSubmitted=false;
     const prosody=container.querySelector('#azure-prosody');
     if(prosody)prosody.onchange=()=>{azureProsody=prosody.checked;};
+    const autoNext=container.querySelector('#azure-autonext');if(autoNext)autoNext.onchange=()=>{azureAutoNext=autoNext.checked;};
     if(mode==='Telaffuz'){grade.innerHTML=btn('Sonraki','study-next','','soft');}
     function advance(){if(advancing||!container.isConnected||!container.closest('dialog')?.open)return;advancing=true;index++;draw();}
     function reveal(correct=null,submitted='',analysis=null){
