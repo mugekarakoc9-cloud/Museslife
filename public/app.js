@@ -25,9 +25,8 @@ const focusKey=()=> 'ml-focus-'+(db.who()||'device');
 function applyProfile(){
   state.timer=Number(sessionStorage.getItem(focusKey())||0)||null;state.deck='';db.releaseUrls();paint();
 }
-function persistAgenda(){sessionStorage.setItem('ml-day',state.day);}
-const savedDay=sessionStorage.getItem('ml-day');if(/^\d{4}-\d\d-\d\d$/.test(savedDay||''))state.day=savedDay;
-window.addEventListener('pagehide',persistAgenda);
+// A historical agenda selection is temporary, never restored on a fresh launch.
+sessionStorage.removeItem('ml-day');
 function navigate(){
   const hash=location.hash.slice(1),page=Object.hasOwn(sections,hash)?hash:'today';
   if(dialog.open)close();state.page=page;sessionStorage.setItem('ml-page',page);paint();window.scrollTo(0,0);
@@ -149,7 +148,7 @@ document.querySelector('header [data-act=search]').innerHTML=icon('search');docu
 document.body.dataset.theme=localStorage.getItem('ml-theme')||'linen';
 const invite=location.hash.match(/^#kur=([123])\.([a-f0-9]{48})$/);
 if(invite)history.replaceState(null,'','#today');else if(!location.hash&&Object.hasOwn(sections,sessionStorage.getItem('ml-page')))history.replaceState(null,'','#'+sessionStorage.getItem('ml-page'));
-try{await db.init();navigate();applyProfile();if(invite)profile(invite[1],invite[2]);}catch(err){main.textContent='Kayıtlar açılamadı. Bağlantını kontrol edip sayfayı yenile. '+err.message;}
+try{await db.init();state.day=dateKey();state.calendarMode='day';navigate();applyProfile();if(invite)profile(invite[1],invite[2]);}catch(err){main.textContent='Kayıtlar açılamadı. Bağlantını kontrol edip sayfayı yenile. '+err.message;}
 window.addEventListener('hashchange',navigate);
 setInterval(updateClock,1000);
 let currentDay=dateKey();function midnightRefresh(){const now=dateKey();if(now===currentDay||dialog.open||drag)return;if(state.day===currentDay)state.day=now;currentDay=now;paint();}setInterval(midnightRefresh,1000);document.addEventListener('visibilitychange',midnightRefresh);dialog.addEventListener('close',midnightRefresh);
