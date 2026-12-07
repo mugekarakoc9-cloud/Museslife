@@ -109,6 +109,17 @@ export async function api(req,env){
     if(!configured||url.searchParams.get('verify')!=='1')return json({configured});
     try{const resp=await fetch('https://'+azureRegion+'.api.cognitive.microsoft.com/sts/v1.0/issueToken',{method:'POST',headers:{'Ocp-Apim-Subscription-Key':azureKey},body:''});return json({configured,verified:resp.ok,region:azureRegion,status:resp.status});}catch{return json({configured,verified:false,error:'Azure bağlantısı kurulamadı.'});}
   }
+  if(path==='/api/azure/tts'&&req.method==='POST'&&s.profile==='1'){
+    if(!azureKey||!azureRegion||!/^[a-z0-9]+$/.test(azureRegion))return json({error:'Azure Speech yapılandırılmadı.'},503);
+    const data=await req.json().catch(()=>null),text=typeof data?.text==='string'?data.text.trim():'';
+    if(!text||text.length>1200)return json({error:'1–1200 karakterlik metin gerekli.'},400);
+    const lang=data.lang==='tr-TR'?'tr-TR':'en-US',voice=lang==='tr-TR'?'tr-TR-EmelNeural':'en-US-JennyNeural';
+    const safe=text.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g,'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+    const ssml='<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="'+lang+'"><voice name="'+voice+'"><prosody rate="-10%">'+safe+'</prosody></voice></speak>';
+    const resp=await fetch('https://'+azureRegion+'.tts.speech.microsoft.com/cognitiveservices/v1',{method:'POST',headers:{'Ocp-Apim-Subscription-Key':azureKey,'Content-Type':'application/ssml+xml','X-Microsoft-OutputFormat':'audio-24khz-48kbitrate-mono-mp3','User-Agent':'Museslife'},body:ssml});
+    if(!resp.ok)return json({error:'Azure seslendirme hatası ('+resp.status+').'},resp.status===429?429:502);
+    return new Response(resp.body,{headers:{'content-type':'audio/mpeg','cache-control':'no-store','x-content-type-options':'nosniff'}});
+  }
   if(path==='/api/azure/recognize'&&req.method==='POST'&&s.profile==='1'){
     const region=azureRegion,key=azureKey;
     const lang=url.searchParams.get('lang')==='tr-TR'?'tr-TR':'en-US',body=await req.arrayBuffer();

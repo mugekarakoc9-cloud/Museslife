@@ -38,18 +38,37 @@ export function learningDates(r,questions,events){
 }
 const plannedEnd=r=>r.weeklyEnd||(r.weeklyStart?shiftDay(r.weeklyStart,6):'');
 function dateSummary(r){const end=plannedEnd(r),actual=r.weeklyActualEnd||'';return !r.weeklyStart?'': 'Plan: '+r.weeklyStart+' → '+end+' · Gerçek: '+(r.weeklyActualStart||'—')+' → '+(actual||'—')+(actual?' · '+(actual<end?'Erken':actual===end?'Zamanında':'Geç tamamlandı'):dateKey()>end?' · Gecikmiş':'');}
+export function deepKeyAction({key,editing=false,alt=false,shift=false,ctrl=false,meta=false}){
+ const k=String(key||'').toLowerCase();
+ if(ctrl||meta)return null;
+ if(alt)return ({p:'mic',l:'listen',g:'skip'})[k]||null;
+ if(k==='enter')return shift&&editing?null:editing?'submit':'next';
+ if(editing)return null;
+ if(k===' ')return 'next';
+ if(k==='p')return 'mic';
+ if(/^[1-9]$/.test(k))return 'option';
+ return null;
+}
 function setupDeepKeys(host,actions){
  host.tabIndex=-1;
- const help=document.createElement('small');help.className='fc2-key-hint';help.textContent='Enter: kontrol / devam · 1–9: seçenek · P / Alt+P: mikrofon · Alt+L: dinle · Alt+G: geç / geri al · Esc: çık';host.append(help);
- host.addEventListener('keydown',e=>{
-  if(e.defaultPrevented||e.repeat||e.isComposing||e.ctrlKey||e.metaKey)return;
-  const k=e.key.toLowerCase(),editing=e.target.closest?.('input,textarea,select,[contenteditable=true]'),nativeButton=e.target.closest?.('button,summary');
-  const click=b=>{if(!b||b.disabled)return false;b.click();return true;};
+ const help=document.createElement('small');help.className='fc2-key-hint';help.textContent='Enter: kontrol / devam · Space: sonraki · Shift+Enter: yeni satır · 1–9: seçenek · Alt+P: mikrofon · Alt+L: dinle · Alt+G: geç / geri al · Esc: çık';host.append(help);
+ const click=b=>{if(!b||b.disabled)return false;b.click();return true;};
+ const dialog=host.closest('dialog');
+ const handle=e=>{
+  if(!host.isConnected||!dialog?.open||e.defaultPrevented||e.repeat||e.isComposing||e.keyCode===229)return;
+  const target=e.target,editing=!!target.closest?.('input:not([type=checkbox]),textarea,[contenteditable=true]'),select=target.closest?.('select');
+  if(select&&!e.altKey)return;
+  const action=deepKeyAction({key:e.key,editing,alt:e.altKey,shift:e.shiftKey,ctrl:e.ctrlKey,meta:e.metaKey});
   let handled=false;
-  if(e.altKey){if(k==='p')handled=click(host.querySelector('[data-study-mic]'));if(k==='l')handled=click(host.querySelector('#fc2-deep-audio,#fc2-learn-audio'));if(k==='g')handled=click(host.querySelector('#fc2-deep-skip,#fc2-deep-undo'));}
-  else if(!editing){if(/^[1-9]$/.test(k))handled=click(actions.options?.()[Number(k)-1]);else if((k==='enter'||k===' ')&&!nativeButton)handled=click(actions.next?.());}
-  if(handled){e.preventDefault();e.stopPropagation();}
- });
+  if(action==='submit'){const form=target.closest?.('form');if(form){e.preventDefault();e.stopImmediatePropagation();const answer=form.elements.answer;if(answer?.disabled)return;if(!answer?.value.trim()){answer?.focus();return;}form.requestSubmit();return;}}
+  if(action==='next'){const focused=target.closest?.('button,summary');const next=actions.next?.();if(e.key===' '&&focused&&focused!==next)return;handled=click(next);if(!handled&&e.key==='Enter'&&focused)handled=click(focused);}
+  if(action==='mic')handled=click(host.querySelector('[data-study-mic]'));
+  if(action==='listen')handled=click(host.querySelector('#fc2-deep-audio,#fc2-learn-audio'));
+  if(action==='skip')handled=click(host.querySelector('#fc2-deep-skip,#fc2-deep-undo'));
+  if(action==='option')handled=click(actions.options?.()[Number(e.key)-1]);
+  if(handled){e.preventDefault();e.stopImmediatePropagation();}
+ };
+ host.addEventListener('keydown',handle,true);
 }
 
 function questionDay(q){
@@ -167,6 +186,52 @@ function lessonContent(q,d,related){
  (!examples&&!samples.length&&!linked?.example?'<small>Bu alanda doğrulanmış örnek eksik. Kart alanlarından tamamlanabilir.</small>':'')+'</div>';
 }
 const deepCheck=(q,v)=>check(q.mode==='compose'?{...q,mode:'sentence'}:q,v);
+const readKey=()=> 'ml-fc2-read-'+(db.who()||'local');
+const readEnabled=()=>localStorage.getItem(readKey())!=='off';
+let questionAudio=null,questionAbort=null,questionUrl='',questionGeneration=0,questionReading=Promise.resolve();
+const questionCache=new Map();
+function stopQuestionAudio(){
+ questionGeneration++;questionAbort?.abort();questionAbort=null;questionAudio?.pause();questionAudio=null;
+ if(questionUrl){URL.revokeObjectURL(questionUrl);questionUrl='';}
+ window.speechSynthesis?.cancel();questionReading=Promise.resolve();
+}
+function questionLanguage(q){
+ if(q.audio)return 'en-US';
+ if(['definition','gap','translate'].includes(q.mode))return 'en-US';
+ if(q.group.startsWith('Tanım'))return 'en-US';
+ return 'tr-TR';
+}
+function readQuestion(q,host,{force=false,lesson=false}={}){
+ if(!force&&!readEnabled()&&!q.audio)return Promise.resolve();
+ stopQuestionAudio();const ticket=questionGeneration,lang=questionLanguage(q),text=String(lesson?(q.audio||q.lesson||q.prompt):(q.audio||q.prompt)).replace(/\*\*/g,'').replace(/_{2,}/g,lang==='tr-TR'?' boşluk ':' blank ').trim().slice(0,1200);
+ if(!text)return Promise.resolve();
+ const valid=()=>ticket===questionGeneration&&host.isConnected&&host.closest('dialog')?.open&&!document.hidden;
+ const status=host.querySelector('[data-fc2-reading]');
+ const report=value=>{if(valid()&&status)status.textContent=value;};
+ questionReading=(async()=>{
+  try{
+   report('Soru okunuyor…');
+   if(db.who()!=='1')throw Error('local');
+   const key=lang+'|'+text;let blob=questionCache.get(key);
+   if(!blob){const abort=new AbortController();questionAbort=abort;const response=await fetch('/api/azure/tts',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({text,lang}),signal:abort.signal});if(!response.ok)throw Error('Azure TTS '+response.status);blob=await response.blob();if(!valid())return;questionCache.set(key,blob);if(questionCache.size>40)questionCache.delete(questionCache.keys().next().value);}
+   if(!valid())return;questionUrl=URL.createObjectURL(blob);const audio=new Audio(questionUrl);questionAudio=audio;
+   await new Promise((resolve,reject)=>{const timer=setTimeout(()=>{audio.pause();resolve();},30000);const done=()=>{clearTimeout(timer);resolve();};audio.onended=done;audio.onpause=done;audio.onerror=()=>{clearTimeout(timer);reject(Error('playback'));};audio.play().catch(e=>{clearTimeout(timer);reject(e);});});
+  }catch(e){
+   if(!valid())return;report('Cihaz sesi kullanılıyor');
+   if(!window.speechSynthesis){report('Sesli okuma kullanılamıyor');return;}
+   await new Promise(resolve=>{const u=new SpeechSynthesisUtterance(text);u.lang=lang;u.rate=.9;const timer=setTimeout(resolve,20000);u.onend=u.onerror=()=>{clearTimeout(timer);resolve();};window.speechSynthesis.speak(u);});
+  }finally{if(valid()){if(questionUrl){URL.revokeObjectURL(questionUrl);questionUrl='';}questionAudio=null;if(status&&status.textContent!=='Sesli okuma kullanılamıyor')status.textContent='';}}
+ })();return questionReading;
+}
+function readingControls(){return '<div class="tools"><label><input type="checkbox" data-fc2-read '+(readEnabled()?'checked':'')+'> Soruyu sesli oku</label><button type="button" class="soft" id="fc2-deep-audio">Dinle (Alt+L)</button></div><small data-fc2-reading role="status" aria-live="polite"></small>';}
+function bindReading(host,q,{lesson=false}={}){
+ const toggle=host.querySelector('[data-fc2-read]'),button=host.querySelector('#fc2-deep-audio');
+ toggle.onchange=()=>{localStorage.setItem(readKey(),toggle.checked?'on':'off');if(toggle.checked)void readQuestion(q,host,{lesson});else stopQuestionAudio();};
+ button.onclick=()=>{stopAzure();void readQuestion(q,host,{force:true,lesson});};
+ if(readEnabled()||q.audio)void readQuestion(q,host,{lesson});
+ const observer=new MutationObserver(()=>{if(!host.isConnected||!host.closest('dialog')?.open){observer.disconnect();if(!document.querySelector('#fc2-deep'))stopQuestionAudio();else if(!document.querySelector('dialog')?.open)stopQuestionAudio();}});
+ observer.observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['open']});
+}
 function choiceWords(q,items){
  const clean=v=>norm(v).replace(/^\([^)]*\)\s*/,'');
  return shuffle([q.answer,...shuffle([...new Set(items.filter(y=>norm(y.data.word)!==norm(q.answer)&&!lines(y.data.meaning).some(m=>clean(m)===clean(q.prompt))).map(y=>y.data.word).filter(Boolean))]).slice(0,3)]);
@@ -178,38 +243,38 @@ function deepSession(mode,items,paint){
  if(!queue.length){modal('Çalışma hazır değil','<p>Bugün için hazır alıştırma yok. Planlanmamış kelimeleri haftana ekleyebilirsin.</p>'+act('Haftayı planla','weekly-plan')+act('Kapat','finish'));return;}
  const active=()=>db.who()===profile&&document.querySelector('#fc2-deep')?.dataset.session===sessionId&&document.querySelector('dialog')?.open;
  function draw(){
-  releaseVoice();stopAzure();window.speechSynthesis?.cancel();
+  releaseVoice();stopAzure();stopQuestionAudio();
   if(cursor>=queue.length){modal('Oturum tamamlandı','<h2>'+score+' / '+answered+' doğru</h2><p>'+errors+' hata · '+saved+' kişisel cümle inceleme için kaydedildi.</p>'+act('Kapat','finish'));paint();return;}
   const {x,q}=queue[cursor];const variant=(x.events.filter(e=>e.exerciseKey===q.key).length+cursor)%3;let busy=false,voice,selected=[],tiles=shuffle(q.kind==='order'?q.answer.trim().split(/\s+/).map((word,i)=>({word,i})):[]);
   const lessonKey=x.r.id+'|'+q.group;
    if(mode==='auto'&&q.kind!=='own'&&!taught.has(lessonKey)&&!x.events.some(e=>e.group===q.group&&typeof e.correct==='boolean')){
      const show=lessonContent(q,x.data,related);
-     modal('Önce öğren','<div class="study form" id="fc2-deep" data-session="'+sessionId+'"><small>Gün '+weeklyDay(x.r)+' · '+esc(weeklyNames[questionDay(q)-1])+' · '+(cursor+1)+' / '+queue.length+'</small><h2>'+esc(x.data.word)+'</h2><div style="white-space:pre-wrap;overflow-wrap:anywhere">'+show+'</div>'+(q.context?'<p>'+esc(q.context)+'</p>':'')+'<button type="button" class="soft" id="fc2-learn-audio">Dinle</button><button type="button" class="primary" id="fc2-learn-next">Pratik yap</button></div>');
-     document.querySelector('#fc2-learn-audio').onclick=()=>speak({...x.data,word:q.audio||(q.lesson?cleanMarkup(q.lesson):x.data.word)});
+     modal('Önce öğren','<div class="study form" id="fc2-deep" data-session="'+sessionId+'"><small>Gün '+weeklyDay(x.r)+' · '+esc(weeklyNames[questionDay(q)-1])+' · '+(cursor+1)+' / '+queue.length+'</small><h2>'+esc(x.data.word)+'</h2><div style="white-space:pre-wrap;overflow-wrap:anywhere">'+show+'</div>'+(q.context?'<p>'+esc(q.context)+'</p>':'')+readingControls()+'<button type="button" class="primary" id="fc2-learn-next">Pratik yap</button></div>');
+     bindReading(document.querySelector('#fc2-deep'),q,{lesson:true});
      document.querySelector('#fc2-learn-next').onclick=()=>{taught.add(lessonKey);draw();};const learnHost=document.querySelector('#fc2-deep');setupDeepKeys(learnHost,{next:()=>learnHost.querySelector('#fc2-learn-next')});learnHost.querySelector('#fc2-learn-next').focus();return;
    }
    const group=q.group.startsWith('Bağlam')?'Örnek cümle':q.group.startsWith('Anlam')?'Anlam':q.group.split(' · ')[0];
-  modal(deepLabels[q.mode]||q.mode,'<div id="fc2-deep" class="study form" data-session="'+sessionId+'"><div class="between"><small>'+esc(group)+' · '+(cursor+1)+' / '+queue.length+'</small><small>'+score+' doğru · '+gameStats(eventsAll()).xp+' XP</small></div>'+meter(cursor/queue.length*100,'#a78bfa')+'<h3 style="overflow-wrap:anywhere">'+esc(q.prompt)+'</h3>'+(q.audio?'<button type="button" class="soft" id="fc2-deep-audio">Dinle</button>':'')+(q.kind!=='review'?voiceToolbar():'')+'<div class="form" id="fc2-deep-answer"></div><div role="status" id="fc2-deep-feedback"></div></div>');
+  modal(deepLabels[q.mode]||q.mode,'<div id="fc2-deep" class="study form" data-session="'+sessionId+'"><div class="between"><small>'+esc(group)+' · '+(cursor+1)+' / '+queue.length+'</small><small>'+score+' doğru · '+gameStats(eventsAll()).xp+' XP</small></div>'+meter(cursor/queue.length*100,'#a78bfa')+'<h3 style="overflow-wrap:anywhere">'+esc(q.prompt)+'</h3>' +readingControls()+(q.kind!=='review'?voiceToolbar():'')+'<div class="form" id="fc2-deep-answer"></div><div role="status" id="fc2-deep-feedback"></div></div>');
   const box=document.querySelector('#fc2-deep-answer'),feedback=document.querySelector('#fc2-deep-feedback');
   async function submit(value,ok){
-   if(busy||!active())return;busy=true;voice?.stop();box.querySelectorAll('button,input,textarea').forEach(b=>b.disabled=true);
+   if(busy||!active())return;busy=true;voice?.stop();stopQuestionAudio();feedback.textContent='Yanıt kontrol ediliyor…';box.querySelectorAll('button,input,textarea').forEach(b=>b.disabled=true);
    try{const pending=q.kind==='own';const e={id:id(),type:'fc2-attempt',ref:x.r.id,mode:q.mode,exerciseKey:q.key,group:q.group,prompt:q.prompt,answer:q.answer,response:String(value||'').slice(0,4000),session:sessionId,at:Date.now(),date:dateKey(),...(pending?{pending:true,term:q.term,context:q.context}:{correct:ok})};
     const latest=db.get(x.r.id);const changes=[e];if(latest?.weeklyStart){const history=db.all().filter(a=>a.type==='fc2-attempt'&&a.ref===latest.id);const dates=learningDates(latest,deepQuestions(x.data,related),[...history,e]);if(dates.start!==latest.weeklyActualStart||dates.end!==latest.weeklyActualEnd)changes.push({...latest,weeklyActualStart:dates.start,weeklyActualEnd:dates.end});}await db.change(changes);if(!active())return;if(!pending)tone(ok);
     if(pending)saved++;else{answered++;if(ok)score++;else{errors++;const retryKey=x.r.id+'|'+q.key;if(!retried.has(retryKey)&&(mode!=='auto'||queue.length<35)){retried.add(retryKey);queue.splice(Math.min(queue.length,cursor+4),0,{x,q});}}}
     box.innerHTML='';feedback.innerHTML='<p class="fc2-feedback '+(pending?'':ok?'fc2-correct':'fc2-wrong')+'"><b>'+(pending?'Kaydedildi · değerlendirme bekliyor':ok?'✓ Doğru':'Tekrar deneyelim')+'</b></p>'+(pending?'<p>'+esc(value)+'</p>':'<p>'+(q.lesson?boldMarkup(q.lesson)+'<br>'+esc(q.answer):esc(q.answer))+'</p>')+(!pending&&q.context?'<small>'+esc(q.context)+'</small>':'')+(!pending&&!ok?'<p><small>Senin yanıtın: '+esc(value||'—')+'</small></p><details open><summary>Neden / kullanım notu</summary>'+lessonContent(q,x.data,related)+'</details>':'')+'<button type="button" class="primary" id="fc2-deep-next">Sonraki</button>';
     const next=feedback.querySelector('button');next.onclick=()=>{cursor++;draw();};next.focus();
-   }catch(err){if(!active())return;feedback.textContent=err.message;busy=false;box.querySelectorAll('button,input,textarea').forEach(b=>b.disabled=false);}
+   }catch(err){if(!active())return;feedback.textContent='Kayıt başarısız: '+err.message+' · tekrar Enter ile deneyebilirsin.';busy=false;box.querySelectorAll('button,input,textarea').forEach(b=>b.disabled=false);box.querySelector('[name=answer]')?.focus();}
   }
-  if(q.audio){const play=()=>speak({...x.data,word:q.audio});document.querySelector('#fc2-deep-audio').onclick=play;play();}
+  
   if(q.kind==='review'){box.innerHTML='<button type="button" class="soft">Yanıtı göster</button>';box.firstChild.onclick=()=>{box.innerHTML='<p>'+esc(q.answer)+'</p><div class="tools"><button class="soft">1 · Bilemedim</button><button class="primary">2 · Bildim</button></div>';const bs=box.querySelectorAll('button');bs[0].onclick=()=>submit('',false);bs[1].onclick=()=>submit(q.answer,true);box.closest('.study').focus();};}
-  else if(q.kind==='choice'){const options=choiceWords(q,items);if(options.length>1){const balloon=mode==='auto'&&variant===1;box.innerHTML='<div class="fc2-game-label">'+(q.audio?'Ses avı · dinle ve seç':balloon?'Kelime balonları · doğru balona dokun':mode==='auto'&&variant===2?'Çifti bul · ipucunun karşılığını seç':'Doğru karşılığı seç')+'</div><div class="fc2-choice-grid '+(balloon?'fc2-balloon-grid':'')+'">'+options.map((v,i)=>'<button class="soft '+(balloon?'fc2-balloon':'')+'" data-choice="'+i+'"><small aria-hidden="true">'+(i+1)+' · </small>'+esc(v)+'</button>').join('')+'</div>';box.querySelectorAll('[data-choice]').forEach(b=>b.onclick=()=>{const v=options[Number(b.dataset.choice)],ok=deepCheck(q,v);if(balloon&&ok&&b.animate&&!window.matchMedia('(prefers-reduced-motion: reduce)').matches){box.querySelectorAll('button').forEach(k=>k.disabled=true);b.animate([{transform:'scale(1)',opacity:1},{transform:'scale(1.22)',opacity:0}],{duration:180,fill:'forwards'}).finished.catch(()=>{}).then(()=>{if(active())submit(v,ok);});}else submit(v,ok);});}else{box.innerHTML='<form class="form"><label>Yanıt<input name="answer" required autocomplete="off"></label><button class="primary">Kontrol et</button></form>';const f=box.querySelector('form');f.onsubmit=e=>{e.preventDefault();submit(f.elements.answer.value,deepCheck(q,f.elements.answer.value));};}}
+  else if(q.kind==='choice'){const options=choiceWords(q,items);if(options.length>1){const balloon=mode==='auto'&&variant===1;box.innerHTML='<div class="fc2-game-label">'+(q.audio?'Ses avı · dinle ve seç':balloon?'Kelime balonları · doğru balona dokun':mode==='auto'&&variant===2?'Çifti bul · ipucunun karşılığını seç':'Doğru karşılığı seç')+'</div><div class="fc2-choice-grid '+(balloon?'fc2-balloon-grid':'')+'">'+options.map((v,i)=>'<button class="soft '+(balloon?'fc2-balloon':'')+'" data-choice="'+i+'"><small aria-hidden="true">'+(i+1)+' · </small>'+esc(v)+'</button>').join('')+'</div>';box.querySelectorAll('[data-choice]').forEach(b=>b.onclick=()=>{const v=options[Number(b.dataset.choice)],ok=deepCheck(q,v);if(balloon&&ok&&b.animate&&!window.matchMedia('(prefers-reduced-motion: reduce)').matches){box.querySelectorAll('button').forEach(k=>k.disabled=true);b.animate([{transform:'scale(1)',opacity:1},{transform:'scale(1.22)',opacity:0}],{duration:180,fill:'forwards'}).finished.catch(()=>{}).then(()=>{if(active())submit(v,ok);});}else submit(v,ok);});}else{box.innerHTML='<form class="form"><label>Yanıt<input name="answer" required autocomplete="off"></label><button class="primary">Kontrol et</button></form>';const f=box.querySelector('form');f.onsubmit=e=>{e.preventDefault();submit(f.elements.answer.value,deepCheck(q,f.elements.answer.value));};f.elements.answer.focus();}}
   else if(q.kind==='order'){
    function order(){box.innerHTML='<p aria-live="polite">'+esc(selected.map(t=>t.word).join(' '))+'</p><div class="tools">'+tiles.map((t,i)=>'<button class="soft" data-token="'+t.i+'">'+(i<9?'<small aria-hidden="true">'+(i+1)+' · </small>':'')+esc(t.word)+'</button>').join('')+'</div><div class="tools"><button class="soft" id="fc2-deep-undo">Geri al</button><button class="primary" id="fc2-deep-check" '+(tiles.length?'disabled':'')+'>Kontrol et</button></div>';box.querySelectorAll('[data-token]').forEach(b=>b.onclick=()=>{const n=Number(b.dataset.token);selected.push(tiles.find(t=>t.i===n));tiles=tiles.filter(t=>t.i!==n);order();box.closest('.study').focus();});box.querySelector('#fc2-deep-undo').onclick=()=>{if(selected.length){tiles.push(selected.pop());order();box.closest('.study').focus();}};box.querySelector('#fc2-deep-check').onclick=()=>{const text=selected.map(t=>t.word).join(' ');submit(text,deepCheck(q,text));};}order();
   }else{
    const own=q.kind==='own';box.innerHTML='<form class="form"><label>'+(own?'İngilizce kendi cümlen<textarea name="answer" rows="3" maxlength="4000" required></textarea>':'Yanıt<input name="answer" autocomplete="off" autocapitalize="off" required>')+'</label><button class="primary">'+(own?'Cümleyi kaydet':'Kontrol et')+'</button>'+(own?'<button type="button" class="soft" id="fc2-deep-skip">Şimdilik geç</button>':'')+'</form>';
    const form=box.querySelector('form');form.onsubmit=e=>{e.preventDefault();const v=form.elements.answer.value.trim();if(v)submit(v,own?null:deepCheck(q,v));};form.elements.answer.focus();if(own)box.querySelector('#fc2-deep-skip').onclick=()=>{cursor++;draw();};
   }
-  const host=box.closest('.study');setupDeepKeys(host,{options:()=>[...box.querySelectorAll(q.kind==='review'?'button':'[data-choice],[data-token]')],next:()=>feedback.querySelector('button')||box.querySelector('#fc2-deep-check')||(q.kind==='review'&&box.querySelectorAll('button').length===1?box.querySelector('button'):null)});if(!host.contains(document.activeElement))host.focus();if(q.kind!=='review')voice=bindVoice(host,{lang:x.data.lang,auto:q.kind!=='own',canStart:()=>!busy&&active(),waitAudio:q.audio?async()=>{while(window.speechSynthesis?.speaking&&active())await new Promise(r=>setTimeout(r,100));}:null,onAnswer:t=>{if(q.kind==='own'){const input=box.querySelector('textarea');if(input)input.value=t;}else submit(t,deepCheck(q,t));}});
+  const host=box.closest('.study');bindReading(host,q);setupDeepKeys(host,{options:()=>[...box.querySelectorAll(q.kind==='review'?'button':'[data-choice],[data-token]')],next:()=>feedback.querySelector('#fc2-deep-next')||box.querySelector('#fc2-deep-check')||box.querySelector('form button[type=submit],form button.primary')||(q.kind==='review'&&box.querySelectorAll('button').length===1?box.querySelector('button'):null)});if(!host.contains(document.activeElement))host.focus();if(q.kind!=='review')voice=bindVoice(host,{lang:x.data.lang,auto:q.kind!=='own',canStart:()=>!busy&&active(),waitAudio:async()=>{await questionReading;},onAnswer:t=>{if(q.kind==='own'){const input=box.querySelector('textarea');if(input)input.value=t;}else submit(t,deepCheck(q,t));}});
  }
  draw();
 }
