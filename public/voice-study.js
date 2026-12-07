@@ -16,7 +16,7 @@ function setButton(b,on){b.innerHTML=icon(on?'stop':'mic',15);b.setAttribute('ar
 async function recognize(lang,report,button,valid,onResult){
  return azureAttempt(null,report,button,{recognize:true,lang,compact:true,isActive:valid,onResult:r=>onResult(r.text)});
 }
-export function bindVoice(host,{lang='en-US',onAnswer,canStart=()=>true,customStart=null,customStop=null,waitAudio=null,auto=true}={}){
+export function bindVoice(host,{lang='en-US',onAnswer,canStart=()=>true,customStart=null,customStop=null,waitAudio=null,auto=true,assessment=null}={}){
  releaseVoice();const owner=who(),button=host.querySelector('[data-study-mic]'),report=host.querySelector('[data-study-heard]'),setting=host.querySelector('[data-voice-setting]');if(!button||!report)return;
  let disposed=false,timer,attempt=0,running=false,waitingForQuestion=false;const events=new AbortController();const dialog=host.closest('dialog');const valid=()=>!disposed&&host.isConnected&&(!dialog||dialog.open)&&who()===owner&&!document.hidden&&canStart();
  const stop=()=>{attempt++;waitingForQuestion=false;clearTimeout(timer);stopVoice();customStop?.();running=false;setButton(button,false);};
@@ -24,6 +24,7 @@ export function bindVoice(host,{lang='en-US',onAnswer,canStart=()=>true,customSt
  try{prepareAzureMic();if(!manual){waitingForQuestion=true;if(waitAudio)await waitAudio();else while(window.speechSynthesis?.speaking&&valid()&&ticket===attempt)await new Promise(r=>setTimeout(r,40));if(ticket!==attempt||!valid())return;waitingForQuestion=false;}else window.speechSynthesis?.cancel();
  if(ticket!==attempt||!valid())return;
  if(customStart){await customStart(button,report);running=false;return;}
+ if(assessment&&lang==='en-US'){await azureAttempt(assessment,report,button,{compact:true,isActive:valid,onResult:r=>{running=false;return onAnswer?.(r.text,r);}});return;}
  await recognize(lang,report,button,valid,async text=>{running=false;if(String(text||'').trim())await onAnswer?.(text);else report.textContent='Konuşma algılanmadı. Tekrar konuşmak için P veya mikrofonu kullan.';});
  }catch(e){if(ticket===attempt&&valid())report.textContent=micError(e);}finally{if(ticket===attempt){running=false;waitingForQuestion=false;}}};
  const schedule=()=>{clearTimeout(timer);timer=setTimeout(()=>{if(valid()&&voiceEnabled()&&!running&&button.getAttribute('aria-pressed')!=='true')void start();},40);};

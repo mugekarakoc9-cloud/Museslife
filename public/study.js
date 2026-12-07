@@ -171,6 +171,7 @@ export function startStudy(deck,mode,onEnd){
     voiceControl=bindVoice(container,{lang:answerLang,canStart:()=>!advancing&&!answered,
       customStart:mode==='Telaffuz'?(b,report)=>{if(targetLang!=='en-US')throw Error('Ayrıntılı Azure telaffuz değerlendirmesi İngilizce kartlar içindir.');return azureAttempt(c,report,b,{compact:true,prosody:azureProsody,isActive:()=>container.isConnected&&container.closest('dialog')?.open&&!advancing,onResult:r=>{if(voiceEnabled()||azureAutoNext)azureAdvance=setTimeout(()=>{if(voiceEnabled()||azureAutoNext)advance();},voiceFeedbackDelay(null));}});}:null,
       customStop:mode==='Telaffuz'?stopAzure:null,
+      assessment:mode==='Yazma'&&answerLang==='en-US'&&String(c.body||'').trim()&&c.body.length<=500&&!/[;\n]/.test(c.body)?{...c,title:c.body,field:'translation'}:null,
       waitAudio:async()=>{if(!window.speechSynthesis||!container.isConnected)return;const u=new SpeechSynthesisUtterance(c.title);u.lang=targetLang;u.rate=.9;await new Promise(resolve=>{const timer=setTimeout(()=>{window.speechSynthesis.cancel();resolve();},20000);u.onend=u.onerror=()=>{clearTimeout(timer);resolve();};speechSynthesis.speak(u);});},
       onAnswer:async text=>{
         if(mode==='Telaffuz')return;

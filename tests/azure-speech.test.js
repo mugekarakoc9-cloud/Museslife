@@ -41,3 +41,8 @@ test('short spoken answers end promptly without reducing multiword pause allowan
  assert.equal(speechEndDelay({verb:true}),1.55);
  assert.equal(speechEndDelay({override:2}),2);
 });
+
+import {pcmConverter,parseAzureAssessment as parseStreamingAssessment} from '../public/azure-stream.js';
+test('stream PCM preserves sample rate over frame boundaries',()=>{for(const rate of [44100,48000]){const convert=pcmConverter(rate);let size=0;for(let n=0;n<rate;n+=1024)size+=convert(new Float32Array(Math.min(1024,rate-n)).fill(.5)).byteLength;assert.equal(size,32000);}});
+test('streaming SDK detailed JSON retains true Azure phoneme scores',()=>{const raw={RecognitionStatus:'Success',NBest:[{Display:'Hello',PronunciationAssessment:{AccuracyScore:88},Words:[{Word:'hello',Phonemes:[{Phoneme:'h',PronunciationAssessment:{AccuracyScore:79}}]}]}]};assert.deepEqual(parseStreamingAssessment(raw),parseAzureAssessment(raw));});
+test('Azure token endpoint is authenticated and returns no subscription key',async()=>{const req=new Request('https://museslife.example/api/azure/token',{method:'POST',headers:{Origin:'https://museslife.example'}});assert.equal((await api(req,{PRIVATE:{get:async()=>null}})).status,401);});

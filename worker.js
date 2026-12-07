@@ -109,6 +109,10 @@ export async function api(req,env){
     if(!configured||url.searchParams.get('verify')!=='1')return json({configured});
     try{const resp=await fetch('https://'+azureRegion+'.api.cognitive.microsoft.com/sts/v1.0/issueToken',{method:'POST',headers:{'Ocp-Apim-Subscription-Key':azureKey},body:''});return json({configured,verified:resp.ok,region:azureRegion,status:resp.status});}catch{return json({configured,verified:false,error:'Azure bağlantısı kurulamadı.'});}
   }
+  if(path==='/api/azure/token'&&req.method==='POST'&&s.profile==='1'){
+    if(!azureKey||!/^[a-z0-9]+$/.test(azureRegion||''))return json({error:'Azure Speech yapılandırılmadı.'},503);
+    try{const response=await fetch('https://'+azureRegion+'.api.cognitive.microsoft.com/sts/v1.0/issueToken',{method:'POST',headers:{'Ocp-Apim-Subscription-Key':azureKey},body:'',signal:AbortSignal.timeout(8000)});if(!response.ok)return json({error:'Azure bağlantı anahtarı alınamadı ('+response.status+').'},response.status===429?429:502);return json({token:await response.text(),region:azureRegion});}catch{return json({error:'Azure bağlantısı kurulamadı.'},502);}
+  }
   if(path==='/api/azure/tts'&&req.method==='POST'&&s.profile==='1'){
     if(!azureKey||!azureRegion||!/^[a-z0-9]+$/.test(azureRegion))return json({error:'Azure Speech yapılandırılmadı.'},503);
     const data=await req.json().catch(()=>null),text=typeof data?.text==='string'?data.text.trim():'';
@@ -232,5 +236,5 @@ export default {async fetch(req,env){
   const file=path==='/'?'/index.html':path;
   if(!['GET','HEAD'].includes(req.method)||!Object.hasOwn(STATIC,file))return new Response(null,{status:404});
   const binary=file.endsWith('.png');const body=req.method==='HEAD'?null:binary?Uint8Array.from(atob(STATIC[file]),c=>c.charCodeAt(0)):STATIC[file];
-  return new Response(body,{headers:{'content-type':mime[file.split('.').pop()]+(binary?'':'; charset=utf-8'),'cache-control':'no-cache','x-content-type-options':'nosniff','referrer-policy':'no-referrer','permissions-policy':'microphone=(self), camera=(), geolocation=()','content-security-policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob:; frame-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"}});
+  return new Response(body,{headers:{'content-type':mime[file.split('.').pop()]+(binary?'':'; charset=utf-8'),'cache-control':'no-cache','x-content-type-options':'nosniff','referrer-policy':'no-referrer','permissions-policy':'microphone=(self), camera=(), geolocation=()','content-security-policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob:; frame-src 'self' blob:; connect-src 'self' https://*.speech.microsoft.com wss://*.speech.microsoft.com https://*.cognitiveservices.azure.com wss://*.cognitiveservices.azure.com; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"}});
 }};

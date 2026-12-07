@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "dependencies": {"cmu-pronouncing-dictionary": "3.0.0"},
+  "dependencies": {"cmu-pronouncing-dictionary": "3.0.0", "microsoft-cognitiveservices-speech-sdk": "1.46.0"},
   "scripts": {
     "build": "node scripts/build.js",
     "test": "node --test tests/*.test.js",

@@ -2,6 +2,7 @@
 import {change,who,all,storeFile,dropFile} from './data.js';
 import {dateKey} from './model.js';
 import {esc,icon} from './ui.js';
+import {azureStream,warmAzureStream} from './azure-stream.js';
 
 // Capture only while an exercise is active; studio recordings may be saved to the user's profile.
 let current=null,prepared=null;
@@ -14,7 +15,7 @@ function discardPrepared(){
 }
 export function prepareAzureMic(){
  if(typeof document==='undefined'||document.hidden||who()!=='1'||!navigator.mediaDevices?.getUserMedia)return;
- if(prepared||current)return;
+ warmAzureStream();if(prepared||current)return;
  const p={promise:navigator.mediaDevices.getUserMedia(micOptions)};
  prepared=p;p.promise.catch(()=>{if(prepared===p){prepared=null;clearTimeout(p.timer);}});
  p.timer=setTimeout(()=>{if(prepared===p)discardPrepared();},22000);
@@ -100,9 +101,9 @@ export async function azureAttempt(card,report,button,{prosody=false,onResult=()
  if(!navigator.mediaDevices?.getUserMedia||!window.AudioContext)throw Error('Bu tarayıcı mikrofon kaydını desteklemiyor. Museslife bağlantısını doğrudan Chrome’da aç.');
  const label=(text,state='idle')=>{if(compact){button.innerHTML=icon(state==='listening'?'stop':'mic',14);button.title=text;button.setAttribute('aria-label',text);button.setAttribute('aria-pressed',String(state==='listening'));button.style.color=state==='listening'?'#dc2626':'';}else button.textContent=text;};
  let mic,ctx,node,source,gain,timer,stopped=false,spoken=false,quiet=0,elapsed=0,chunks=[],preRoll=[],lastLoud=0,noise=.0003,frameSeconds=0,ready=false;const endDelay=speechEndDelay({recognize,verb:card?.field==='verb',words:card?.title?.trim().split(/\s+/).length||1,override:silenceSeconds});
- const abort=new AbortController();
+ const abort=new AbortController();let streaming=null;
  let observer;const cleanup=()=>{observer?.disconnect();clearTimeout(timer);if(node){node.onaudioprocess=null;try{node.disconnect();}catch{}}try{source?.disconnect();gain?.disconnect();}catch{}mic?.getTracks().forEach(t=>t.stop());ctx?.close().catch(()=>{});};
- const active={button,ready:false,stopped:()=>stopped,cancel(){stopped=true;abort.abort();cleanup();if(button.isConnected){button.disabled=false;label('Azure ile konuş');}if(report.isConnected&&/^(Dinliyorum|Mikrofon hazırlanıyor|Azure .*yor)/.test(report.textContent))report.textContent='Dinleme durduruldu.';}};
+ const active={button,ready:false,stopped:()=>stopped,cancel(){stopped=true;abort.abort();streaming?.cancel();cleanup();if(button.isConnected){button.disabled=false;label('Azure ile konuş');}if(report.isConnected&&/^(Dinliyorum|Mikrofon hazırlanıyor|Azure .*yor)/.test(report.textContent))report.textContent='Dinleme durduruldu.';}};
  current=active;
  observer=new MutationObserver(()=>{if(current===active&&!isActive())stopAzure();});observer.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['open']});
  const valid=()=>current===active&&!stopped&&isActive()&&who()===owner;
@@ -114,21 +115,22 @@ export async function azureAttempt(card,report,button,{prosody=false,onResult=()
    if(!spoken||elapsed<.1)throw Error('Konuşma algılanmadı. Mikrofon hazır olduğunda tekrar konuş.');
    onStage('scoring');report.textContent=recognize?'Azure yanıtı tanıyor…':'Azure telaffuzu değerlendiriyor…';
    const endpoint=recognize?'/api/azure/recognize?'+new URLSearchParams({lang}):'/api/azure/assess?'+new URLSearchParams({text:card.title,prosody:prosody?'1':'0'});
-   const audioChunks=chunks.slice(0,Math.min(chunks.length,lastLoud+Math.ceil(.25/Math.max(frameSeconds,.001))));const blob=wav16(audioChunks,rate);try{onAudio(blob);}catch{}const response=await fetch(endpoint,{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'audio/wav'},body:blob,signal:abort.signal});
-   const result=await response.json();
-   if(!response.ok)throw Error(result.error||'Azure değerlendirmesi alınamadı.');
+   const audioChunks=chunks.slice(0,Math.min(chunks.length,lastLoud+Math.ceil(.25/Math.max(frameSeconds,.001))));const blob=wav16(audioChunks,rate);try{onAudio(blob);}catch{}let result=await streaming?.finish();
+   if(current!==active||!isActive()||who()!==owner)return;
+   if(!result){const response=await fetch(endpoint,{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'audio/wav'},body:blob,signal:abort.signal});result=await response.json();if(!response.ok)throw Error(result.error||'Azure değerlendirmesi alınamadı.');result={...result,transport:'rest'};}
    if(current!==active||!isActive()||who()!==owner)return;
    if(!recognize&&(result.engine!=='azure-pronunciation'||num(result.scores?.accuracy)===null))throw Error('Azure gerçek telaffuz puanı döndürmedi.');
    if(recognize){report.textContent='Azure · Algılanan: '+result.text;}else{showAzure(report,result,card);try{let audio=null;if(saveAudio){try{audio=await storeFile(new File([blob],'pronunciation.wav',{type:'audio/wav'}));}catch(e){const p=document.createElement('small');p.textContent='Ses kaydı saklanamadı: '+e.message;report.append(p);}}if(current!==active||!isActive()||who()!==owner){if(audio&&who()===owner)await dropFile(audio.id).catch(()=>{});return;}try{await change([{id:crypto.randomUUID(),type:'pronunciation-attempt',ref:card.id,date:dateKey(),at:Date.now(),expected:card.title,field:field||card.field||'',...result,...(audio?{audio}:{})}]);}catch(e){if(audio)await dropFile(audio.id).catch(()=>{});throw e;}if(report.isConnected&&!saveAudio)report.insertAdjacentHTML('beforeend',historyMarkup(card.id,card.title));}catch(e){if(report.isConnected){const p=document.createElement('small');p.textContent='Puan alındı, kayıt eşitlenemedi: '+e.message;report.append(p);}}}
    if(current===active&&isActive()&&who()===owner){await onResult(result);}
   }catch(e){if(current===active&&isActive()){report.textContent=micError(e);onError(e);}}
-  finally{if(current===active)current=null;if(button.isConnected&&(!current||current.button!==button)){button.disabled=false;label('Tekrar konuş');}}
+  finally{streaming?.cancel();if(current===active)current=null;if(button.isConnected&&(!current||current.button!==button)){button.disabled=false;label('Tekrar konuş');}}
  };
  active.finish=finish;
  try{
   window.speechSynthesis?.cancel();
   label('Mikrofon hazırlanıyor','listening');report.textContent='Mikrofon hazırlanıyor…';onStage('preparing');
   // Request microphone directly from the tap, before any network await.
+  streaming=azureStream({reference:card?.title||'',recognize,lang,prosody,silence:endDelay,onPartial:text=>{if(valid()&&ready)report.textContent='Dinliyorum… '+text;}});
   ctx=new AudioContext({latencyHint:'interactive'});const resume=ctx.resume().catch(()=>{});
   mic=await takeMic();
   if(!valid()){cleanup();return;}
@@ -141,8 +143,8 @@ export async function azureAttempt(card,report,button,{prosody=false,onResult=()
    if(!ready){ready=true;active.ready=true;label('Dinlemeyi durdur','listening');onStage('listening');report.textContent='Dinliyorum… Şimdi konuşabilirsin.';}
    frameSeconds=sec;const rms=Math.sqrt(sum/a.length),loud=rms>speechThreshold(noise);if(!loud)noise=noise*.96+rms*.04;try{onLevel(Math.min(1,rms*24));}catch{}
    const frame=new Float32Array(a);elapsed+=sec;
-   if(!spoken){preRoll.push(frame);while(preRoll.length>Math.ceil(.65/sec))preRoll.shift();if(loud){spoken=true;chunks.push(...preRoll);preRoll=[];lastLoud=chunks.length;}}
-   else{chunks.push(frame);if(loud){quiet=0;lastLoud=chunks.length;}else quiet+=sec;}
+   if(!spoken){preRoll.push(frame);while(preRoll.length>Math.ceil(.65/sec))preRoll.shift();if(loud){spoken=true;chunks.push(...preRoll);for(const f of preRoll)streaming?.push(f,ctx.sampleRate,{loud:f===frame});preRoll=[];lastLoud=chunks.length;}}
+   else{chunks.push(frame);streaming?.push(frame,ctx.sampleRate,{loud});if(loud){quiet=0;lastLoud=chunks.length;}else quiet+=sec;}
    if((spoken&&quiet>=endDelay)||elapsed>=25||(!spoken&&elapsed>=15))void finish();
   };
   timer=setTimeout(()=>{if(!ready&&current===active){stopAzure();const e=Error('Mikrofon açıldı ancak ses verisi gelmedi. Mikrofon girişini kontrol et.');report.textContent=e.message;onError(e);}else void finish();},26000);
