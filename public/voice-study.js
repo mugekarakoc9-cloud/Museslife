@@ -1,7 +1,7 @@
 
 import {who} from './data.js';
 import {icon} from './ui.js';
-import {azureAttempt,stopAzure,micError} from './azure-speech.js';
+import {azureAttempt,stopAzure,micError,prepareAzureMic,finishAzure} from './azure-speech.js';
 let session=null;
 const key=()=> 'ml-study-voice-'+(who()||'local');
 export const voiceEnabled=()=>localStorage.getItem(key())==='on';
@@ -18,19 +18,19 @@ async function recognize(lang,report,button,valid,onResult){
 }
 export function bindVoice(host,{lang='en-US',onAnswer,canStart=()=>true,customStart=null,customStop=null,waitAudio=null,auto=true}={}){
  releaseVoice();const owner=who(),button=host.querySelector('[data-study-mic]'),report=host.querySelector('[data-study-heard]'),setting=host.querySelector('[data-voice-setting]');if(!button||!report)return;
- let disposed=false,timer,attempt=0,running=false;const events=new AbortController();const dialog=host.closest('dialog');const valid=()=>!disposed&&host.isConnected&&(!dialog||dialog.open)&&who()===owner&&!document.hidden&&canStart();
- const stop=()=>{attempt++;clearTimeout(timer);stopVoice();customStop?.();running=false;setButton(button,false);};
- const start=async(manual=false)=>{if(!valid())return;if(running||button.getAttribute('aria-pressed')==='true'){stop();report.textContent='Dinleme durduruldu.';return;}const ticket=++attempt;running=true;
- try{if(waitAudio){await waitAudio();if(ticket!==attempt||!valid())return;}else if(!manual){while(window.speechSynthesis?.speaking&&valid()&&ticket===attempt)await new Promise(r=>setTimeout(r,100));}
+ let disposed=false,timer,attempt=0,running=false,waitingForQuestion=false;const events=new AbortController();const dialog=host.closest('dialog');const valid=()=>!disposed&&host.isConnected&&(!dialog||dialog.open)&&who()===owner&&!document.hidden&&canStart();
+ const stop=()=>{attempt++;waitingForQuestion=false;clearTimeout(timer);stopVoice();customStop?.();running=false;setButton(button,false);};
+ const start=async(manual=false)=>{if(!valid())return;clearTimeout(timer);if(waitingForQuestion&&manual){attempt++;waitingForQuestion=false;running=false;window.speechSynthesis?.cancel();}if(running||button.getAttribute('aria-pressed')==='true')return;const ticket=++attempt;running=true;
+ try{prepareAzureMic();if(!manual){waitingForQuestion=true;if(waitAudio)await waitAudio();else while(window.speechSynthesis?.speaking&&valid()&&ticket===attempt)await new Promise(r=>setTimeout(r,40));if(ticket!==attempt||!valid())return;waitingForQuestion=false;}else window.speechSynthesis?.cancel();
  if(ticket!==attempt||!valid())return;
  if(customStart){await customStart(button,report);running=false;return;}
  await recognize(lang,report,button,valid,async text=>{running=false;if(String(text||'').trim())await onAnswer?.(text);else report.textContent='Konuşma algılanmadı. Tekrar konuşmak için P veya mikrofonu kullan.';});
- }catch(e){if(ticket===attempt&&valid())report.textContent=micError(e);}finally{if(ticket===attempt)running=false;}};
- const schedule=()=>{clearTimeout(timer);timer=setTimeout(()=>{if(valid()&&voiceEnabled()&&!running&&button.getAttribute('aria-pressed')!=='true')void start();},250);};
- const toggle=()=>{if(!valid())return;if(running||button.getAttribute('aria-pressed')==='true'){setting.checked=false;localStorage.setItem(key(),'off');stop();report.textContent='Dinleme durduruldu.';}else{setting.checked=true;localStorage.setItem(key(),'on');void start(true);}};
- button.addEventListener('pointerdown',e=>e.stopPropagation(),{signal:events.signal});
+ }catch(e){if(ticket===attempt&&valid())report.textContent=micError(e);}finally{if(ticket===attempt){running=false;waitingForQuestion=false;}}};
+ const schedule=()=>{clearTimeout(timer);timer=setTimeout(()=>{if(valid()&&voiceEnabled()&&!running&&button.getAttribute('aria-pressed')!=='true')void start();},40);};
+ const toggle=()=>{if(!valid()||button.disabled)return;if(waitingForQuestion){void start(true);return;}if(finishAzure(button))return;if(running||button.getAttribute('aria-pressed')==='true')return;void start(true);};
+ button.addEventListener('pointerdown',e=>{e.stopPropagation();if(valid()&&!button.disabled)prepareAzureMic();},{signal:events.signal});
  button.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();toggle();},{signal:events.signal});
- setting.onchange=()=>{localStorage.setItem(key(),setting.checked?'on':'off');if(setting.checked)void start(true);else stop();};
+ setting.onchange=()=>{localStorage.setItem(key(),setting.checked?'on':'off');if(setting.checked)void start(false);else stop();};
  const observer=new MutationObserver(()=>{if(!host.isConnected||dialog&&!dialog.open){if(session?.host===host)releaseVoice();}});observer.observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['open']});
  session={host,toggle,stop,dispose(){disposed=true;events.abort();observer.disconnect();stop();}};
  if(auto&&voiceEnabled())schedule();
