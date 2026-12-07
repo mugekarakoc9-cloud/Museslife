@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {wav16} from '../public/azure-speech.js';
+import {wav16,speechThreshold,speechEndDelay} from '../public/azure-speech.js';
 test('WAV mono PCM header and sample count',async()=>{const b=await wav16([new Float32Array(48000).fill(.5)],48000).arrayBuffer();const v=new DataView(b);assert.equal(b.byteLength,32044);assert.equal(v.getUint32(24,true),16000);assert.equal(v.getUint16(22,true),1);assert.equal(v.getInt16(44,true),16383);});
 
 import {parseAzureAssessment,api} from '../worker.js';
@@ -26,4 +26,18 @@ test('missing Azure configuration fails closed instead of Whisper fallback',asyn
  const audio=wav16([new Float32Array(16000).fill(.1)],16000);
  const req=new Request('https://museslife.example/api/azure/recognize?lang=en-US',{method:'POST',headers:{Cookie:'__Host-museslife='+token,Origin:'https://museslife.example','Content-Type':'audio/wav'},body:audio});
  assert.equal((await api(req,env)).status,503);
+});
+
+
+test('microphone recognizes quiet voices and retains a bounded adaptive threshold',()=>{
+ assert.ok(speechThreshold(.0003)<.003);
+ assert.ok(speechThreshold(.001)>speechThreshold(.0003));
+ assert.ok(speechThreshold(.1)<=.009);
+});
+test('short spoken answers end promptly without reducing multiword pause allowance to single-word levels',()=>{
+ assert.equal(speechEndDelay(),.7);
+ assert.equal(speechEndDelay({recognize:true}),.85);
+ assert.equal(speechEndDelay({words:7}),1.15);
+ assert.equal(speechEndDelay({verb:true}),1.55);
+ assert.equal(speechEndDelay({override:2}),2);
 });
