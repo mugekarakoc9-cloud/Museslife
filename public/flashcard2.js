@@ -24,7 +24,7 @@ function questionDay(q){
  if(q.kind==='own')return 6;
  if(/^(Eş anlam|Zıt anlam)/.test(g))return 3;
  if(/^Türemiş/.test(g))return 4;
- if(/^Kök/.test(g))return 7;
+ if(/^(Kök|Etimoloji|Prefix|Suffix)/.test(g))return 7;
  if(/^(Phrasal|Idioms|Deyim)/i.test(g))return 6;
  if(/^(Collocation|Gramer|Kullanım kalıbı)/i.test(g))return 5;
  if(/^Bağlam|^Tanım/.test(g))return 2;
@@ -47,9 +47,9 @@ function weeklyQueue(items,related){
 const cleanMarkup=s=>String(s||'').replace(/\*\*([^*]+)\*\*/g,'$1');
 const boldMarkup=s=>String(s||'').split(/(\*\*[^*]+\*\*)/g).map(t=>t.startsWith('**')&&t.endsWith('**')?'<b>'+esc(t.slice(2,-2))+'</b>':esc(t)).join('');
 function agendaPanel(items){
- const today=dateKey();const start=items.some(x=>x.r.weeklyStart&&x.r.weeklyStart<=today)?today:today;
+ const today=dateKey();const start=today;
  const daily=items.filter(x=>x.r.weeklyStart===today).length;
- return '<div class="between"><div><h3>Bugün · '+esc(today)+'</h3><small>'+daily+' yeni kelime · '+items.filter(x=>x.s.ready).length+' çalışılabilir kart</small></div>'+act('Planla','weekly-plan')+'</div><div style="display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;margin:12px 0">'+Array.from({length:7},(_,i)=>{const date=shiftDay(start,i),n=items.filter(x=>x.r.weeklyStart===date).length;return '<div style="text-align:center;padding:7px 0;min-width:0"><small>'+esc(date.slice(5))+'</small><br><b>'+n+'</b></div>';}).join('')+'</div><small>Her gün en fazla 10 yeni kelime; önceki gruplar kısa tekrarlarla devam eder.</small>';
+ return '<div class="between"><div><h3>Bugün · '+esc(today)+'</h3><small>'+daily+' yeni kelime · '+items.filter(x=>x.s.ready).length+' çalışılabilir kart</small></div>'+act('Planla','weekly-plan')+'</div><div style="display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;margin:12px 0">'+Array.from({length:7},(_,i)=>{const date=shiftDay(start,i),n=items.filter(x=>x.r.weeklyStart===date).length;return '<button type="button" class="soft" data-act="fc2-week-day" data-id="'+date+'" style="text-align:center;padding:7px 0;min-width:0"><small>'+esc(date.slice(5))+'</small><br><b>'+n+'</b></button>';}).join('')+'</div><small>Her gün en fazla 10 yeni kelime; önceki gruplar kısa tekrarlarla devam eder.</small>';
 }
 function weeklyPlan(items,paint){
  const today=dateKey(),pool=items.filter(x=>!x.r.weeklyStart);
@@ -65,12 +65,11 @@ const deepLabels={...modes,own:'Kendi cümlen',contrast:'Bağlam seçimi',transl
 const lines=v=>String(v||'').split(/[;\n]+/).map(x=>x.trim()).filter(Boolean);
 const lexical=v=>{const s=String(v).trim(),m=s.match(/^(.+?)\s*\((n\.|v\.|adj\.|adv\.|prep\.|pron\.|conj\.|det\.|noun|verb|adjective|adverb)\)\s*[,–: -]*\s*(.*)$/i);if(m)return {term:m[1].trim(),pos:m[2],tr:m[3].trim()};const i=s.indexOf(',');return i>0?{term:s.slice(0,i).trim(),pos:'',tr:s.slice(i+1).trim()}:{term:s,pos:'',tr:''};};
 const stable=(...parts)=>JSON.stringify(parts.map(norm));
-const targetMatch=(s,w)=>{const safe=w.replace(/[.*+?^$()|[\]\\]/g,'\\const xpValues=');return w?new RegExp('(?:^|[^A-Za-z])('+safe+')(?=$|[^A-Za-z])','i').exec(s):null;};
 export function deepQuestions(d,related=new Map()){
  const qs=[],seen=new Set(),w=d.word; if(!w)return qs;
  function add(group,mode,prompt,answer,extra={}){const key=stable(group,mode,prompt,answer);if(seen.has(key))return;seen.add(key);qs.push({key,group,mode,prompt,answer,kind:'typed',...extra});}
  const own=(g,term,context)=>add(g,'own','Kendi cümleni kur: '+term+(context?' · '+context:''),'',{kind:'own',term,context});
- if(d.meaning)add('Anlamlar · '+w,'review',w+' · Bildiğin anlamları hatırla',d.meaning,{kind:'review'});for(const raw of lines(d.meaning)){const g='Anlam · '+raw;add(g,'writing',raw,w);add(g,'test',raw,w,{kind:'choice'});own(g,w,raw);}
+ if(d.pos)add('Sözcük türü · '+w,'review',w+' · Sözcük türü',d.pos,{kind:'review'});if(d.ipa)add('Ses · '+w,'review',w+' · IPA',d.ipa,{kind:'review'});if(d.meaning)add('Anlamlar · '+w,'review',w+' · Bildiğin anlamları hatırla',d.meaning,{kind:'review'});for(const raw of lines(d.meaning)){const g='Anlam · '+raw;add(g,'writing',raw,w);add(g,'test',raw,w,{kind:'choice'});own(g,w,raw);}
  for(const raw of lines(d.definition)){const g='Tanım · '+raw;add(g,'definition',raw,w);}
  if(w)add('Ses · '+w,'listening','Duyduğun kelimeyi yaz',w,{audio:w});
  const tr=lines(d.translation), examples=lines(d.example);
@@ -99,6 +98,9 @@ export function deepQuestions(d,related=new Map()){
    }
   }
  }
+ for(const [field,label] of [['usage','Kullanım kalıbı'],['grammar','Gramer'],['etymology','Etimoloji'],['prefix','Prefix'],['suffix','Suffix']]){
+  for(const raw of lines(d[field])){const g=label+' · '+raw;add(g,'review',w+' · '+label,cleanMarkup(raw),{kind:'review'});}
+ }
  return qs;
 }
 export function deepProgress(qs,events,now=Date.now()){
@@ -116,9 +118,9 @@ function deepSession(mode,items,paint){
   releaseVoice();stopAzure();window.speechSynthesis?.cancel();
   if(cursor>=queue.length){modal('Oturum tamamlandı','<h2>'+score+' / '+answered+' doğru</h2><p>'+errors+' hata · '+saved+' kişisel cümle inceleme için kaydedildi.</p>'+act('Kapat','finish'));paint();return;}
   const {x,q}=queue[cursor];let busy=false,voice,selected=[],tiles=shuffle(q.kind==='order'?q.answer.trim().split(/\s+/).map((word,i)=>({word,i})):[]);
-  const lessonKey=x.r.id+'|'+q.key;
-   if(mode==='auto'&&q.kind!=='own'&&!taught.has(lessonKey)&&!x.events.some(e=>e.exerciseKey===q.key)){
-     const show=q.lesson?boldMarkup(q.lesson):esc(q.audio?q.answer:q.prompt)+'<p><b>'+esc(q.answer)+'</b></p>';
+  const lessonKey=x.r.id+'|'+q.group;
+   if(mode==='auto'&&q.kind!=='own'&&!taught.has(lessonKey)&&!x.events.some(e=>e.group===q.group&&typeof e.correct==='boolean')){
+     const show=(q.lesson?boldMarkup(q.lesson):esc(q.audio?q.answer:q.prompt))+'<p><b>'+esc(q.answer)+'</b></p>';
      modal('Önce öğren','<div class="study form" id="fc2-deep" data-session="'+sessionId+'"><small>Gün '+weeklyDay(x.r)+' · '+esc(weeklyNames[questionDay(q)-1])+' · '+(cursor+1)+' / '+queue.length+'</small><h2>'+esc(x.data.word)+'</h2><div style="white-space:pre-wrap;overflow-wrap:anywhere">'+show+'</div>'+(q.context?'<p>'+esc(q.context)+'</p>':'')+'<button type="button" class="soft" id="fc2-learn-audio">Dinle</button><button type="button" class="primary" id="fc2-learn-next">Pratik yap</button></div>');
      document.querySelector('#fc2-learn-audio').onclick=()=>speak({...x.data,word:q.audio||x.data.word});
      document.querySelector('#fc2-learn-next').onclick=()=>{taught.add(lessonKey);draw();};return;
@@ -224,4 +226,4 @@ const targetLang=(x.data.lang||'en-US').startsWith('tr')?'tr-TR':'en-US';
 const answerLang=q.answer===x.data.meaning?(targetLang==='tr-TR'?'en-US':'tr-TR'):targetLang;
 voiceControl=bindVoice(box.closest('.study'),{lang:answerLang,canStart:()=>!busy,waitAudio:q.audio?async()=>{while(window.speechSynthesis?.speaking&&box.isConnected)await new Promise(r=>setTimeout(r,100));}:null,onAnswer:text=>{spoken=true;const value=q.answers?text.split(/[,;]|\s+(?:and|ve)\s+/i):text;return submit(q.answers?check(q,value):voiceMatches(text,q.answer,answerLang));}});
 }draw();}
-export async function fcAction(b,paint){const a=b.dataset.act.slice(4),key=b.dataset.id,{entries,sources}=records(),x=entries.find(v=>v.r.id===key);if(a==='weekly-plan')return weeklyPlan(selected(entries),paint);if(a==='list')return listForm(paint);if(a==='pick')return pick();if(a==='add'){const source=sources.get(key);if(source)return edit(source,null,paint);}if(a==='edit'&&x)return edit(sources.get(x.r.source),x.r,paint);if(a==='filter'){filter=key;stageFilter=null;paint();}if(a==='stage'){stageFilter=key==='all'?null:key==='mastered'?'mastered':Number(key);paint();}if(a==='due'){onlyDue=!onlyDue;paint();}if(a==='finish'){close();paint();}if(a==='search'){modal('Flashcard 2’de ara','<form id="fc2-search" class="form"><label>Kelime<input name="q" value="'+esc(search)+'"></label><button class="primary">Ara</button></form>');const f=document.querySelector('#fc2-search');f.onsubmit=e=>{e.preventDefault();search=f.elements.q.value.trim();close();paint();};}if(a==='history'&&x)return deepHistory(x,paint);if(a==='detail'&&x){const related=new Map([...sources.values()].map(c=>{const d=material({},c);return [norm(d.word),d];}));const qs=deepQuestions(x.data,related),p=deepProgress(qs,x.events);const byGroup=new Map();for(const q of qs){if(!byGroup.has(q.group))byGroup.set(q.group,[]);byGroup.get(q.group).push(q);}const breakdown='<h3>Bağlam ve beceri ilerlemesi</h3><div class="list">'+[...byGroup].map(([g,items])=>{const objective=items.filter(q=>q.kind!=='own'),done=objective.filter(q=>(p.map.get(q.key)?.streak||0)>=2).length;return '<div class="item"><b>'+esc(g)+'</b><p>'+done+'/'+objective.length+' kalıcı · '+items.filter(q=>p.ready.includes(q)).length+' hazır</p>'+meter(objective.length?done/objective.length*100:0,'#a78bfa')+'</div>';}).join('')+'</div>';modal(x.data.word,'<div class="bar"><i style="width:'+x.s.percent+'%"></i></div><p>'+x.s.percent+'% · '+esc(stages[x.s.stage])+'</p>'+breakdown+'<div class="list">'+Object.entries(modes).map(([m,t])=>{const es=x.events.filter(e=>e.mode===m&&typeof e.correct==='boolean');return '<div class="between item"><b>'+esc(t)+'</b><small>'+(available(x.data,m)?es.filter(e=>e.correct).length+'/'+es.length:'Eksik alan')+'</small></div>';}).join('')+'</div>');}if(a==='start')session(b.dataset.mode,selected(entries).filter(x=>stageFilter===null||(stageFilter==='mastered'?x.s.mastered:x.s.stage===stageFilter&&!x.s.mastered)),paint);if(a==='one'&&x){if(!x.r.weeklyStart)return weeklyPlan([x],paint);session('auto',[x],paint);}}
+export async function fcAction(b,paint){const a=b.dataset.act.slice(4),key=b.dataset.id,{entries,sources}=records(),x=entries.find(v=>v.r.id===key);if(a==='week-day'){const pool=selected(entries).filter(x=>x.r.weeklyStart&&x.r.weeklyStart<=key&&dayNumber(key)-dayNumber(x.r.weeklyStart)<7);return modal(key+' · Öğrenme ajandası','<div class="list">'+(pool.map(x=>'<div class="item"><b>'+esc(x.data.word)+'</b><small> · Gün '+weeklyDay(x.r,key)+' · '+esc(weeklyNames[weeklyDay(x.r,key)-1])+'</small></div>').join('')||'<p>Bu gün için planlanmış kelime yok.</p>')+'</div>'+act('Kapat','finish'));}if(a==='weekly-plan')return weeklyPlan(selected(entries),paint);if(a==='list')return listForm(paint);if(a==='pick')return pick();if(a==='add'){const source=sources.get(key);if(source)return edit(source,null,paint);}if(a==='edit'&&x)return edit(sources.get(x.r.source),x.r,paint);if(a==='filter'){filter=key;stageFilter=null;paint();}if(a==='stage'){stageFilter=key==='all'?null:key==='mastered'?'mastered':Number(key);paint();}if(a==='due'){onlyDue=!onlyDue;paint();}if(a==='finish'){close();paint();}if(a==='search'){modal('Flashcard 2’de ara','<form id="fc2-search" class="form"><label>Kelime<input name="q" value="'+esc(search)+'"></label><button class="primary">Ara</button></form>');const f=document.querySelector('#fc2-search');f.onsubmit=e=>{e.preventDefault();search=f.elements.q.value.trim();close();paint();};}if(a==='history'&&x)return deepHistory(x,paint);if(a==='detail'&&x){const related=new Map([...sources.values()].map(c=>{const d=material({},c);return [norm(d.word),d];}));const qs=deepQuestions(x.data,related),p=deepProgress(qs,x.events);const byGroup=new Map();for(const q of qs){if(!byGroup.has(q.group))byGroup.set(q.group,[]);byGroup.get(q.group).push(q);}const breakdown='<h3>Bağlam ve beceri ilerlemesi</h3><div class="list">'+[...byGroup].map(([g,items])=>{const objective=items.filter(q=>q.kind!=='own'),done=objective.filter(q=>(p.map.get(q.key)?.streak||0)>=2).length;return '<div class="item"><b>'+esc(g)+'</b><p>'+done+'/'+objective.length+' kalıcı · '+items.filter(q=>p.ready.includes(q)).length+' hazır</p>'+meter(objective.length?done/objective.length*100:0,'#a78bfa')+'</div>';}).join('')+'</div>';modal(x.data.word,'<div class="bar"><i style="width:'+x.s.percent+'%"></i></div><p>'+x.s.percent+'% · '+esc(stages[x.s.stage])+'</p>'+breakdown+'<div class="list">'+Object.entries(modes).map(([m,t])=>{const es=x.events.filter(e=>e.mode===m&&typeof e.correct==='boolean');return '<div class="between item"><b>'+esc(t)+'</b><small>'+(available(x.data,m)?es.filter(e=>e.correct).length+'/'+es.length:'Eksik alan')+'</small></div>';}).join('')+'</div>');}if(a==='start')session(b.dataset.mode,selected(entries).filter(x=>stageFilter===null||(stageFilter==='mastered'?x.s.mastered:x.s.stage===stageFilter&&!x.s.mastered)),paint);if(a==='one'&&x){if(!x.r.weeklyStart)return weeklyPlan([x],paint);session('auto',[x],paint);}}
