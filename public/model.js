@@ -119,3 +119,50 @@ export function taskSrsChanges(items,previous,next,idFactory=()=>crypto.randomUU
   }));
   return {values:[next,...values],removes:pending.map(x=>x.id)};
 }
+
+// Only for Turkish-to-English sentence translation, not word spelling or dictation.
+export function sentenceTranslationMatches(value,expected,turkish=''){
+  const clean=s=>String(s??'').normalize('NFKC').toLocaleLowerCase('en').replace(/[’‘ʼ`´]/gu,"'").replace(/[^\p{L}\p{N}']+/gu,' ').trim().replace(/\s+/gu,' ');
+  const plain=s=>clean(s).replace(/'/g,'');
+  if(!plain(value)||!plain(expected))return false;
+  if(plain(value)===plain(expected))return true;
+  const fixed={"i'm":"i am","you're":"you are","we're":"we are","they're":"they are","can't":"cannot","won't":"will not","shan't":"shall not","don't":"do not","doesn't":"does not","didn't":"did not","isn't":"is not","aren't":"are not","wasn't":"was not","weren't":"were not","haven't":"have not","hasn't":"has not","hadn't":"had not","couldn't":"could not","wouldn't":"would not","shouldn't":"should not","mustn't":"must not","needn't":"need not","mightn't":"might not"};
+  const unmarked=Object.fromEntries(Object.entries(fixed).filter(([k])=>k!=="we're").map(([k,v])=>[k.replace(/'/g,''),v]));
+  function alternatives(s){
+    let out=[[]];
+    for(const token of clean(s).replace(/\bcan not\b/g,'cannot').split(' ')){
+      const options=[[token.replace(/'/g,'')]];
+      const expansion=fixed[token]||unmarked[token];
+      if(expansion)options.push(expansion.split(' '));
+      const m=token.match(/^(i|you|he|she|it|we|they|that|there|who)'(m|re|s|ve|ll|d)$/);
+      if(m){
+        const endings={m:['am'],re:['are'],s:['is','has'],ve:['have'],ll:['will'],d:['had','would']};
+        options.push(...endings[m[2]].map(x=>[m[1],x]));
+      }else{
+        const unambiguous={hes:['he is','he has'],shes:['she is','she has'],im:['i am'],youre:['you are'],theyre:['they are'],ive:['i have'],youve:['you have'],weve:['we have'],theyve:['they have'],youll:['you will'],theyll:['they will'],youd:['you had','you would'],hed:['he had','he would'],theyd:['they had','they would']};
+        options.push(...(unambiguous[token]||[]).map(x=>x.split(' ')));
+      }
+      out=out.flatMap(a=>options.map(b=>[...a,...b])).slice(0,128);
+    }
+    return out;
+  }
+  const tr=String(turkish??'').normalize('NFKC').toLocaleLowerCase('tr').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+  const genderWord=/(?:^| )(?:kadın|erkek|kız|oğlan|adam|baba|anne|oğul|oğl|hanım|bey|abla|abi|ağabey|dede|nine|teyze|amca|dayı|gelin|damat|koca|karı)(?:lar|ler|ı|i|u|ü|a|e|ın|in|un|ün|nın|nin|sı|si|su|sü|dan|den|ya|ye|yı|yi|yu|yü|m|mız|miz|nız|niz)*(?= |$)/u;
+  const allowGender=!!tr&&!genderWord.test(tr);
+  const explicitPossessive=/(?:^| )onun(?= |$)/u.test(tr);
+  const boundary=new Set('a an the my your his her its our their this that these those some any another each to for from with at in on of by about after before into over under through without as and or but because if when while than then there here today yesterday tomorrow now again already always often sometimes together away back home too also not very well much more less quickly slowly happily recently later soon'.split(' '));
+  const objectHer=(tokens,i)=>!tokens[i+1]||boundary.has(tokens[i+1])||/ly$/.test(tokens[i+1]);
+  function genderPair(a,b,i){
+    const x=a[i],y=b[i];
+    if(allowGender&&(x==='he'&&y==='she'||x==='she'&&y==='he'||x==='himself'&&y==='herself'||x==='herself'&&y==='himself'))return true;
+    if(allowGender&&x==='him'&&y==='her')return objectHer(b,i);
+    if(allowGender&&x==='her'&&y==='him')return objectHer(a,i);
+    if((allowGender||explicitPossessive)&&x==='his'&&y==='her')return !objectHer(b,i);
+    if((allowGender||explicitPossessive)&&x==='her'&&y==='his')return !objectHer(a,i);
+    if((allowGender||explicitPossessive)&&x==='his'&&y==='hers')return objectHer(a,i);
+    if((allowGender||explicitPossessive)&&x==='hers'&&y==='his')return objectHer(b,i);
+    return false;
+  }
+  const a=alternatives(value),b=alternatives(expected);
+  return a.some(x=>b.some(y=>x.length===y.length&&x.every((t,i)=>t===y[i]||genderPair(x,y,i))));
+}

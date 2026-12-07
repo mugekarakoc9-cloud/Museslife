@@ -1,3 +1,4 @@
+import {sentenceTranslationMatches} from './model.js';
 export const stages=['Tanıma','Hatırlama','Bağlam','Kelime ağı','Kalıplar','Kalıcılık'];
 export const fields={meaning:'Türkçe anlam',definition:'English definition',example:'İngilizce örnek cümle',translation:'Örnek cümlenin Türkçesi',synonyms:'Eş anlamlılar',antonyms:'Zıt anlamlılar',root:'Kök',derived:'Türemiş sözcükler',phrasal:'Phrasal verbs',idioms:'Idioms',collocations:'Collocations',usage:'Kullanım kalıpları',grammar:'Gramer notları',ipa:'IPA',pos:'Sözcük türü',etymology:'Etimoloji',prefix:'Prefix',suffix:'Suffix'};
 export const modes={review:'Gözden geçirme',writing:'Yazma',listening:'Dinleme',test:'Test',matching:'Eşleştirme',definition:'English definition',sentence:'Cümle oluşturma',gap:'Boşluk doldurma',synonyms:'Eş anlam',antonyms:'Zıt anlam',root:'Kök',derived:'Türemiş sözcükler',phrasal:'Phrasal verbs',idioms:'Idioms',collocations:'Collocations'};
@@ -27,10 +28,10 @@ export function question(d,mode,pool){
  if(mode==='writing')return {prompt:d.meaning,answer:d.word,kind:'typed'};
  if(mode==='listening')return {prompt:'Duyduğun kelimeyi yaz',answer:d.word,kind:'typed',audio:true};
  if(mode==='definition')return {prompt:d.definition,answer:d.word,kind:'typed'};
- if(mode==='sentence')return {prompt:d.translation,answer:d.example,kind:'order',options:shuffle(d.example.trim().split(/\s+/))};
+ if(mode==='sentence')return {mode:'sentence',prompt:d.translation,answer:d.example,kind:'order',options:shuffle(d.example.trim().split(/\s+/))};
  if(mode==='gap'){const i=d.example.toLowerCase().indexOf(d.word.toLowerCase());return {prompt:d.example.slice(0,i)+' ____ '+d.example.slice(i+d.word.length),answer:d.example.slice(i,i+d.word.length),kind:'typed'};}
  if(mode==='test'||mode==='matching'){const opts=unique(pool.filter(p=>norm(p.word)!==norm(d.word)).map(p=>p.meaning)).filter(x=>norm(x)!==norm(d.meaning));return opts.length?{prompt:d.word,answer:d.meaning,kind:'choice',options:shuffle([d.meaning,...shuffle(opts).slice(0,3)])}:{prompt:d.meaning,answer:d.word,kind:'typed'};}
  const answers=unique(split(d[mode]));const wrong=unique(pool.filter(p=>norm(p.word)!==norm(d.word)).flatMap(p=>split(p[mode]))).filter(x=>!answers.some(a=>norm(a)===norm(x)));
  return wrong.length?{prompt:d.word+' · '+modes[mode]+' (kayıtlı tüm karşılıkları seç)',answer:answers.join('; '),answers,kind:'multi',options:shuffle([...answers,...shuffle(wrong).slice(0,4)])}:{prompt:d.word+' · '+modes[mode]+' (noktalı virgülle ayır)',answer:answers.join('; '),answers,kind:'typed'};
 }
-export function check(q,value){if(q.answers){const a=unique(Array.isArray(value)?value:split(value)).map(norm).sort(),b=q.answers.map(norm).sort();return a.length===b.length&&a.every((v,i)=>v===b[i]);}return norm(value)===norm(q.answer);}
+export function check(q,value){if(q.mode==='sentence')return sentenceTranslationMatches(value,q.answer,q.prompt);if(q.answers){const a=unique(Array.isArray(value)?value:split(value)).map(norm).sort(),b=q.answers.map(norm).sort();return a.length===b.length&&a.every((v,i)=>v===b[i]);}return norm(value)===norm(q.answer);}

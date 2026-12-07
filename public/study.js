@@ -1,5 +1,5 @@
 import {all,change,request,who} from './data.js';
-import {dateKey,reviewCard,reviewDue,normalize} from './model.js';
+import {dateKey,reviewCard,reviewDue,normalize,sentenceTranslationMatches} from './model.js';
 import {btn,esc,modal,toast,icon} from './ui.js';
 import {analyze,confusionPairs,contrastLabel} from './listening.js';
 import {azureAttempt,stopAzure,miniMic,pronunciationLine} from './azure-speech.js';
@@ -139,6 +139,7 @@ export function startStudy(deck,mode,onEnd){
       const active=run;b.disabled=true;try{const resp=await fetch('/api/voice',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:c.title})});if(!resp.ok)throw Error('Bulut sesi çalınamadı.');const blob=await resp.blob();if(run!==active)break;voiceAudio?.pause();if(voiceUrl)URL.revokeObjectURL(voiceUrl);voiceUrl=URL.createObjectURL(blob);voiceAudio=new Audio(voiceUrl);await voiceAudio.play();}finally{b.disabled=false;}break;}
       case 'choice':reveal(b.dataset.answer===c.body);break;case 'reveal':reveal();break;case 'study-next':b.disabled=true;advance();break;case 'grade':{grade.querySelectorAll('button').forEach(x=>x.disabled=true);await change([{id:crypto.randomUUID(),...reviewCard(all(),c,Number(b.dataset.grade),dateKey())}]);index++;draw();break;}}}catch(err){toast(err.message);grade.querySelectorAll('button').forEach(x=>x.disabled=false);}
     };
+    const isSentenceTranslation=(c.lang||'en-US').startsWith('tr')&&String(c.body||'').trim().split(/\s+/u).length>1;
     const typed=container.querySelector('#typed');
     if(typed){
       const input=typed.elements.answer,submit=typed.querySelector('button');input.focus();
@@ -146,7 +147,7 @@ export function startStudy(deck,mode,onEnd){
       typed.onsubmit=async e=>{
         e.preventDefault();if(input.disabled||saved)return;voiceControl?.stop();
         const submitted=input.value.trim();if(!submitted)return;
-        const correct=voiceSubmitted?voiceMatches(submitted,mode==='Dinleme'?c.title:c.body,mode==='Dinleme'?(c.lang||'en-US'):((c.lang||'en-US').startsWith('tr')?'en-US':'tr-TR')):normalize(submitted)===normalize(mode==='Dinleme'?c.title:c.body);
+        const correct=mode==='Yazma'&&isSentenceTranslation?sentenceTranslationMatches(submitted,c.body,c.title):voiceSubmitted?voiceMatches(submitted,mode==='Dinleme'?c.title:c.body,mode==='Dinleme'?(c.lang||'en-US'):((c.lang||'en-US').startsWith('tr')?'en-US':'tr-TR')):normalize(submitted)===normalize(mode==='Dinleme'?c.title:c.body);
         const active=run,owner=who();input.disabled=true;submit.disabled=true;
         try{
           let analysis=null;
@@ -175,7 +176,7 @@ export function startStudy(deck,mode,onEnd){
         if(mode==='Telaffuz')return;
         if(typed){voiceSubmitted=true;typed.elements.answer.value=text;typed.requestSubmit();return;}
         if(answered||advancing)return;answered=true;
-        const expected=c.body,correct=voiceMatches(text,expected,answerLang);
+        const expected=c.body,correct=isSentenceTranslation?sentenceTranslationMatches(text,expected,c.title):voiceMatches(text,expected,answerLang);
         try{await change([{id:crypto.randomUUID(),...reviewCard(all(),c,correct?3:1,dateKey()),mode,correct}]);if(!container.isConnected)return;reveal(correct,text);grade.innerHTML='<small>'+esc(text)+' · '+(correct?'Doğru':'Tekrar çalış')+'</small>'+btn('Sonraki','study-next');if(voiceEnabled())azureAdvance=setTimeout(()=>{if(voiceEnabled())advance();},2500);}catch(err){answered=false;toast(err.message);}
       }});
   }
