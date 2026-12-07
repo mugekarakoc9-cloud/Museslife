@@ -4,9 +4,37 @@ import {dateKey} from './model.js';
 import {esc,icon} from './ui.js';
 
 // Capture only while an exercise is active; studio recordings may be saved to the user's profile.
-let current=null;
+let current=null,prepared=null;
+// Warm up only on an explicit microphone action or an enabled hands-free question.
+// No samples are read or sent until an actual assessment starts.
+const micOptions={audio:{channelCount:1,echoCancellation:true,noiseSuppression:true,autoGainControl:true}};
+function discardPrepared(){
+ const p=prepared;if(!p)return;prepared=null;clearTimeout(p.timer);
+ p.promise.then(stream=>stream.getTracks().forEach(t=>t.stop()),()=>{});
+}
+export function prepareAzureMic(){
+ if(typeof document==='undefined'||document.hidden||who()!=='1'||!navigator.mediaDevices?.getUserMedia)return;
+ if(prepared||current)return;
+ const p={promise:navigator.mediaDevices.getUserMedia(micOptions)};
+ prepared=p;p.promise.catch(()=>{if(prepared===p){prepared=null;clearTimeout(p.timer);}});
+ p.timer=setTimeout(()=>{if(prepared===p)discardPrepared();},22000);
+}
+function takeMic(){
+ const p=prepared;if(p){prepared=null;clearTimeout(p.timer);return p.promise;}
+ return navigator.mediaDevices.getUserMedia(micOptions);
+}
 export function stopAzure(){
- const active=current;if(!active)return;current=null;active.cancel();
+ discardPrepared();const active=current;if(!active)return;current=null;active.cancel();
+}
+export function finishAzure(button){
+ const a=current;if(!a||a.button!==button||!a.ready||a.stopped?.())return false;
+ void a.finish();return true;
+}
+// Keep quiet consonants and low-level voices; adapt to the noise floor only
+// while there has not yet been speech, or during a genuine quiet interval.
+export function speechThreshold(noise){return Math.max(.00065,Math.min(.009,noise*2.2+.00025));}
+export function speechEndDelay({recognize=false,verb=false,words=1,override=0}={}){
+ return override>0?Math.max(.55,Math.min(5,override)):verb?1.55:words>4?1.15:recognize ? .85 : .7;
 }
 export function wav16(chunks,rate){
  const size=chunks.reduce((n,c)=>n+c.length,0),samples=new Float32Array(size);let p=0;
@@ -71,22 +99,22 @@ export async function azureAttempt(card,report,button,{prosody=false,onResult=()
  if(!window.isSecureContext)throw Error('Mikrofon için uygulamayı HTTPS üzerinden aç.');
  if(!navigator.mediaDevices?.getUserMedia||!window.AudioContext)throw Error('Bu tarayıcı mikrofon kaydını desteklemiyor. Museslife bağlantısını doğrudan Chrome’da aç.');
  const label=(text,state='idle')=>{if(compact){button.innerHTML=icon(state==='listening'?'stop':'mic',14);button.title=text;button.setAttribute('aria-label',text);button.setAttribute('aria-pressed',String(state==='listening'));button.style.color=state==='listening'?'#dc2626':'';}else button.textContent=text;};
- let mic,ctx,node,source,gain,timer,stopped=false,spoken=false,quiet=0,elapsed=0,chunks=[],preRoll=[],lastLoud=0;
+ let mic,ctx,node,source,gain,timer,stopped=false,spoken=false,quiet=0,elapsed=0,chunks=[],preRoll=[],lastLoud=0,noise=.0003,frameSeconds=0,ready=false;const endDelay=speechEndDelay({recognize,verb:card?.field==='verb',words:card?.title?.trim().split(/\s+/).length||1,override:silenceSeconds});
  const abort=new AbortController();
  let observer;const cleanup=()=>{observer?.disconnect();clearTimeout(timer);if(node){node.onaudioprocess=null;try{node.disconnect();}catch{}}try{source?.disconnect();gain?.disconnect();}catch{}mic?.getTracks().forEach(t=>t.stop());ctx?.close().catch(()=>{});};
- const active={button,cancel(){stopped=true;abort.abort();cleanup();if(button.isConnected){button.disabled=false;label('Azure ile konuş');}if(report.isConnected&&/^(Dinliyorum|Mikrofon açılıyor|Azure .*yor)/.test(report.textContent))report.textContent='Dinleme durduruldu.';}};
+ const active={button,ready:false,stopped:()=>stopped,cancel(){stopped=true;abort.abort();cleanup();if(button.isConnected){button.disabled=false;label('Azure ile konuş');}if(report.isConnected&&/^(Dinliyorum|Mikrofon hazırlanıyor|Azure .*yor)/.test(report.textContent))report.textContent='Dinleme durduruldu.';}};
  current=active;
  observer=new MutationObserver(()=>{if(current===active&&!isActive())stopAzure();});observer.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['open']});
  const valid=()=>current===active&&!stopped&&isActive()&&who()===owner;
  const finish=async()=>{
   if(stopped||current!==active)return;
-  if(!ctx||!mic||!node){stopAzure();return;}
+  if(!ctx||!mic||!node||!ready){return;}
   const rate=ctx.sampleRate;stopped=true;cleanup();button.disabled=true;label('Puanlanıyor…','busy');
   try{
-   if(!spoken||elapsed<.3)throw Error('Konuşma algılanmadı. Yeniden dene.');
+   if(!spoken||elapsed<.1)throw Error('Konuşma algılanmadı. Mikrofon hazır olduğunda tekrar konuş.');
    onStage('scoring');report.textContent=recognize?'Azure yanıtı tanıyor…':'Azure telaffuzu değerlendiriyor…';
    const endpoint=recognize?'/api/azure/recognize?'+new URLSearchParams({lang}):'/api/azure/assess?'+new URLSearchParams({text:card.title,prosody:prosody?'1':'0'});
-   const audioChunks=chunks.slice(0,Math.min(chunks.length,lastLoud+Math.ceil(rate*.35/4096)));const blob=wav16(audioChunks,rate);try{onAudio(blob);}catch{}const response=await fetch(endpoint,{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'audio/wav'},body:blob,signal:abort.signal});
+   const audioChunks=chunks.slice(0,Math.min(chunks.length,lastLoud+Math.ceil(.25/Math.max(frameSeconds,.001))));const blob=wav16(audioChunks,rate);try{onAudio(blob);}catch{}const response=await fetch(endpoint,{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'audio/wav'},body:blob,signal:abort.signal});
    const result=await response.json();
    if(!response.ok)throw Error(result.error||'Azure değerlendirmesi alınamadı.');
    if(current!==active||!isActive()||who()!==owner)return;
@@ -99,25 +127,25 @@ export async function azureAttempt(card,report,button,{prosody=false,onResult=()
  active.finish=finish;
  try{
   window.speechSynthesis?.cancel();
-  label('Dinlemeyi durdur','listening');report.textContent='Mikrofon açılıyor… İzin sorulursa İzin ver seç.';
+  label('Mikrofon hazırlanıyor','listening');report.textContent='Mikrofon hazırlanıyor…';onStage('preparing');
   // Request microphone directly from the tap, before any network await.
-  ctx=new AudioContext();const resume=ctx.resume().catch(()=>{});
-  mic=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true}});
+  ctx=new AudioContext({latencyHint:'interactive'});const resume=ctx.resume().catch(()=>{});
+  mic=await takeMic();
   if(!valid()){cleanup();return;}
   await resume;if(ctx.state!=='running')await ctx.resume();if(!valid()){cleanup();return;}
   // No preliminary recognition or network round trip; the assessment request validates configuration.
-  source=ctx.createMediaStreamSource(mic);node=ctx.createScriptProcessor(4096,1,1);gain=ctx.createGain();gain.gain.value=0;source.connect(node);node.connect(gain);gain.connect(ctx.destination);
-  onStage('listening');report.textContent='Dinliyorum… Konuşmayı bitirdiğinde otomatik puanlanacak.';
+  source=ctx.createMediaStreamSource(mic);node=ctx.createScriptProcessor(1024,1,1);gain=ctx.createGain();gain.gain.value=0;source.connect(node);node.connect(gain);gain.connect(ctx.destination);
   node.onaudioprocess=e=>{
    if(!valid()){if(current===active)stopAzure();return;}
    const a=e.inputBuffer.getChannelData(0),sec=a.length/ctx.sampleRate;let sum=0;for(const v of a)sum+=v*v;
-   const rms=Math.sqrt(sum/a.length),loud=rms>.003;try{onLevel(Math.min(1,rms*8));}catch{}
+   if(!ready){ready=true;active.ready=true;label('Dinlemeyi durdur','listening');onStage('listening');report.textContent='Dinliyorum… Şimdi konuşabilirsin.';}
+   frameSeconds=sec;const rms=Math.sqrt(sum/a.length),loud=rms>speechThreshold(noise);if(!loud)noise=noise*.96+rms*.04;try{onLevel(Math.min(1,rms*24));}catch{}
    const frame=new Float32Array(a);elapsed+=sec;
-   if(!spoken){preRoll.push(frame);while(preRoll.length>Math.ceil(.35/sec))preRoll.shift();if(loud){spoken=true;chunks.push(...preRoll);preRoll=[];lastLoud=chunks.length;}}
+   if(!spoken){preRoll.push(frame);while(preRoll.length>Math.ceil(.65/sec))preRoll.shift();if(loud){spoken=true;chunks.push(...preRoll);preRoll=[];lastLoud=chunks.length;}}
    else{chunks.push(frame);if(loud){quiet=0;lastLoud=chunks.length;}else quiet+=sec;}
-   if((spoken&&quiet>=(silenceSeconds>0?Math.max(.8,Math.min(5,silenceSeconds)):recognize?1.3:card.field==='verb'?2.5:card.title.trim().split(/\s+/).length>4?2.2:1.25))||elapsed>=25||(!spoken&&elapsed>=15))void finish();
+   if((spoken&&quiet>=endDelay)||elapsed>=25||(!spoken&&elapsed>=15))void finish();
   };
-  timer=setTimeout(finish,26000);
+  timer=setTimeout(()=>{if(!ready&&current===active){stopAzure();const e=Error('Mikrofon açıldı ancak ses verisi gelmedi. Mikrofon girişini kontrol et.');report.textContent=e.message;onError(e);}else void finish();},26000);
  }catch(e){if(current===active){stopAzure();report.textContent=micError(e);onError(e);}}
 }
 
@@ -135,7 +163,7 @@ export function pronunciationLine(card,text){
  return '<div style="font-size:1rem;font-weight:normal;overflow-wrap:anywhere">'+esc(text)+miniMic(card,text)+'</div>';
 }
 if(typeof document!=='undefined'){
- document.addEventListener('pointerdown',e=>{if(e.target.closest?.('[data-pron-text]'))e.stopPropagation();},true);
+ document.addEventListener('pointerdown',e=>{if(e.target.closest?.('[data-pron-text]')){e.stopPropagation();prepareAzureMic();}},true);
  document.addEventListener('click',e=>{
   const history=e.target.closest?.('[data-pron-history]');if(history){e.preventDefault();e.stopPropagation();const out=history.parentElement.querySelector('[data-pron-history-output]');if(!out)return;if(!out.hidden){out.hidden=true;return;}out.innerHTML=historyMarkup(history.dataset.pronHistory)||'<small>Henüz telaffuz denemesi yok.</small>';out.hidden=false;out.querySelector('details')?.setAttribute('open','');return;}
   const free=e.target.closest?.('[data-pron-free]');if(free){e.preventDefault();e.stopPropagation();const host=free.closest('[data-pron-studio]'),input=host.querySelector('textarea'),out=host.querySelector('[data-pron-output]'),target=input.value.trim();if(!target){out.textContent='Önce okumak istediğin İngilizce metni gir.';return;}const owner=who();azureAttempt({id:'custom-pronunciation',title:target},out,free,{compact:true,prosody:host.querySelector('[data-pron-prosody]').checked,isActive:()=>host.isConnected&&who()===owner&&!document.hidden}).catch(err=>{out.textContent=micError(err);});return;}
