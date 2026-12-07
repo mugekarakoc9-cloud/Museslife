@@ -40,8 +40,8 @@ function weeklyReady(x,qs,p){
 }
 function weeklyQueue(items,related){
  const buckets=items.map(x=>{const qs=deepQuestions(x.data,related),p=deepProgress(qs,x.events),day=weeklyDay(x.r);const ready=weeklyReady(x,qs,p);const rank=q=>p.map.get(q.key)?.streak===0&&!p.map.get(q.key)?.pending?0:questionDay(q)===day&&!p.map.has(q.key)?1:p.map.has(q.key)?2:3;
- return {x,day,qs:ready.sort((a,b)=>rank(a)-rank(b)||(a.kind==='own')-(b.kind==='own'))};}).filter(b=>b.qs.length);
- buckets.sort((a,b)=>(a.day===1?0:1)-(b.day===1?0:1));
+ return {x,day,last:Math.max(0,...x.events.map(e=>Number(e.at)||0)),qs:ready.sort((a,b)=>rank(a)-rank(b)||(a.kind==='own')-(b.kind==='own'))};}).filter(b=>b.qs.length);
+ buckets.sort((a,b)=>(a.day===1?0:1)-(b.day===1?0:1)||a.last-b.last);
  const result=[];while(result.length<30&&buckets.some(b=>b.qs.length)){for(const b of buckets){if(result.length>=30)break;if(b.qs.length)result.push({x:b.x,q:b.qs.shift()});}}return result;
 }
 const cleanMarkup=s=>String(s||'').replace(/\*\*([^*]+)\*\*/g,'$1');
@@ -49,7 +49,7 @@ const boldMarkup=s=>String(s||'').split(/(\*\*[^*]+\*\*)/g).map(t=>t.startsWith(
 function agendaPanel(items){
  const today=dateKey();const start=today;
  const daily=items.filter(x=>x.r.weeklyStart===today).length;
- return '<div class="between"><div><h3>Bugün · '+esc(today)+'</h3><small>'+daily+' yeni kelime · '+items.filter(x=>x.s.ready).length+' çalışılabilir kart</small></div>'+act('Planla','weekly-plan')+'</div><div style="display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;margin:12px 0">'+Array.from({length:7},(_,i)=>{const date=shiftDay(start,i),n=items.filter(x=>x.r.weeklyStart===date).length;return '<button type="button" class="soft" data-act="fc2-week-day" data-id="'+date+'" style="text-align:center;padding:7px 0;min-width:0"><small>'+esc(date.slice(5))+'</small><br><b>'+n+'</b></button>';}).join('')+'</div><small>Her gün en fazla 10 yeni kelime; önceki gruplar kısa tekrarlarla devam eder.</small>';
+ return '<div class="between"><div><h3>Bugün · '+esc(today)+'</h3><small>'+daily+' yeni kelime · '+items.filter(x=>x.s.ready).length+' çalışılabilir kart</small></div>'+act('Planla','weekly-plan')+'</div><div style="display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;margin:12px 0">'+Array.from({length:7},(_,i)=>{const date=shiftDay(start,i),n=items.filter(x=>x.r.weeklyStart===date).length;return '<button type="button" class="soft" data-act="fc2-week-day" data-id="'+date+'" style="text-align:center;padding:7px 0;min-width:0"><small>'+esc(date.slice(5))+'</small><br><b>'+n+'</b></button>';}).join('')+'</div><small>Her gün en fazla 10 yeni kelime; her oturum en fazla 30 başlangıç sorusu. Önceki gruplar kısa tekrarlarla devam eder.</small>';
 }
 function weeklyPlan(items,paint){
  const today=dateKey(),pool=items.filter(x=>!x.r.weeklyStart);
@@ -69,14 +69,14 @@ export function deepQuestions(d,related=new Map()){
  const qs=[],seen=new Set(),w=d.word; if(!w)return qs;
  function add(group,mode,prompt,answer,extra={}){const key=stable(group,mode,prompt,answer);if(seen.has(key))return;seen.add(key);qs.push({key,group,mode,prompt,answer,kind:'typed',...extra});}
  const own=(g,term,context)=>add(g,'own','Kendi cümleni kur: '+term+(context?' · '+context:''),'',{kind:'own',term,context});
- if(d.pos)add('Sözcük türü · '+w,'review',w+' · Sözcük türü',d.pos,{kind:'review'});if(d.ipa)add('Ses · '+w,'review',w+' · IPA',d.ipa,{kind:'review'});if(d.meaning)add('Anlamlar · '+w,'review',w+' · Bildiğin anlamları hatırla',d.meaning,{kind:'review'});for(const raw of lines(d.meaning)){const g='Anlam · '+raw;add(g,'writing',raw,w);add(g,'test',raw,w,{kind:'choice'});own(g,w,raw);}
+ if(d.meaning)add('Anlamlar · '+w,'review',w+' · Türkçe anlamları',d.meaning,{kind:'review'});if(d.pos)add('Sözcük türü · '+w,'review',w+' · Sözcük türü',d.pos,{kind:'review'});if(d.ipa)add('Ses · '+w,'review',w+' · IPA',d.ipa,{kind:'review'});for(const raw of lines(d.meaning)){const g='Anlam · '+raw;add(g,'writing',raw,w);add(g,'test',raw,w,{kind:'choice'});own(g,w,raw);}
  for(const raw of lines(d.definition)){const g='Tanım · '+raw;add(g,'definition',raw,w);}
  if(w)add('Ses · '+w,'listening','Duyduğun kelimeyi yaz',w,{audio:w});
  const tr=lines(d.translation), examples=lines(d.example);
  for(let i=0;i<examples.length;i++){
   let en=examples[i],translation=tr[i]||'';const inline=en.match(/^(.*?)\s*\(([^()]+)\)\s*$/);
   if(inline&&(!translation||norm(translation)===norm(inline[2]))){en=inline[1].trim();translation=translation||inline[2].trim();}
-  if(!en)continue;const marked=[...en.matchAll(/\*\*([^*]+)\*\*/g)].map(m=>m[1]);const formatted=en;en=cleanMarkup(en);const g='Bağlam · '+en;
+  if(!en)continue;const marked=[...en.matchAll(/\*\*([^*]+)\*\*/g)].map(m=>m[1]);let formatted=en;en=cleanMarkup(en);if(!marked.length){const candidates=[...lines(d.collocations),...lines(d.usage)].map(v=>cleanMarkup(lexical(v).term)).filter(v=>v.includes(' ')&&en.toLowerCase().includes(v.toLowerCase())).sort((a,b)=>b.length-a.length);if(candidates.length){const phrase=candidates[0],i=en.toLowerCase().indexOf(phrase.toLowerCase());marked.push(en.slice(i,i+phrase.length));formatted=en.slice(0,i)+'**'+en.slice(i,i+phrase.length)+'**'+en.slice(i+phrase.length);}}const g='Bağlam · '+en;
   if(translation&&en.split(/\s+/).length>1){add(g,'sentence',translation,en,{kind:'order',context:translation,lesson:formatted});own(g,w,translation);add(g,'translate',en,translation,{kind:'review',lesson:formatted});}
    for(const phrase of [...new Set(marked)]){const start=en.toLowerCase().indexOf(phrase.toLowerCase());if(start>=0)add(g,'gap',en.slice(0,start)+' ____ '+en.slice(start+phrase.length),en.slice(start,start+phrase.length),{context:translation,lesson:formatted});}
   add(g,'listening','Duyduğun örnek cümleyi yaz',en,{audio:en,lesson:formatted});
