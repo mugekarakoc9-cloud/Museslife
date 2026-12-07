@@ -5,10 +5,11 @@ import {azureAttempt,stopAzure,micError} from './azure-speech.js';
 let session=null;
 const key=()=> 'ml-study-voice-'+(who()||'local');
 export const voiceEnabled=()=>localStorage.getItem(key())==='on';
-export function voiceSettings(){return '<label style="display:inline-flex;align-items:center;gap:7px;font-size:.85rem;cursor:pointer"><input type="checkbox" data-voice-setting '+(voiceEnabled()?'checked':'')+'> Sesle çalış</label>';}
+export function voiceSettings(){return '<label style="display:inline-flex;align-items:center;gap:7px;font-size:.85rem;cursor:pointer"><input type="checkbox" data-voice-setting '+(voiceEnabled()?'checked':'')+'> Eller serbest · Azure</label>';}
 export function voiceToolbar(pronunciation=false){return '<div class="tools" style="justify-content:flex-end">'+voiceSettings()+'<button type="button" data-study-mic aria-label="'+(pronunciation?'Azure ile telaffuzu puanla (P)':'Azure ile sesli yanıtla (P)')+'" title="'+(pronunciation?'Azure ile telaffuzu puanla (P)':'Azure ile sesli yanıtla (P)')+'" aria-pressed="false" style="display:inline-grid;place-items:center;width:40px;height:40px;min-width:0;padding:0;user-select:none;-webkit-user-select:none;touch-action:manipulation">'+icon('mic',15)+'</button></div><div data-study-heard role="status" aria-live="polite" style="font-size:14px;overflow-wrap:anywhere"></div>';}
 export function speechNorm(value,lang='en-US'){return String(value||'').normalize('NFKC').toLocaleLowerCase(lang.startsWith('tr')?'tr':'en').replace(/[^\p{L}\p{N}]+/gu,' ').trim().replace(/\s+/g,' ');}
 export function voiceMatches(heard,expected,lang){const h=speechNorm(heard,lang);return !!h&&[expected,...String(expected||'').split(/[;\n]/)].some(x=>speechNorm(x,lang)===h);}
+export const voiceFeedbackDelay=correct=>correct===true?1000:correct===false?5000:3000;
 export function stopVoice(){stopAzure();}
 export function releaseVoice(){stopVoice();session?.dispose();session=null;}
 function setButton(b,on){b.innerHTML=icon(on?'stop':'mic',15);b.setAttribute('aria-pressed',String(on));b.style.color=on?'#dc2626':'';}
@@ -23,9 +24,9 @@ export function bindVoice(host,{lang='en-US',onAnswer,canStart=()=>true,customSt
  try{if(waitAudio){await waitAudio();if(ticket!==attempt||!valid())return;}else if(!manual){while(window.speechSynthesis?.speaking&&valid()&&ticket===attempt)await new Promise(r=>setTimeout(r,100));}
  if(ticket!==attempt||!valid())return;
  if(customStart){await customStart(button,report);running=false;return;}
- await recognize(lang,report,button,valid,async text=>{running=false;await onAnswer?.(text);});
- }catch(e){report.textContent=micError(e);}finally{running=false;}};
- const schedule=()=>{clearTimeout(timer);timer=setTimeout(()=>{if(valid()&&voiceEnabled())void start();},250);};
+ await recognize(lang,report,button,valid,async text=>{running=false;if(String(text||'').trim())await onAnswer?.(text);else report.textContent='Konuşma algılanmadı. Tekrar konuşmak için P veya mikrofonu kullan.';});
+ }catch(e){if(ticket===attempt&&valid())report.textContent=micError(e);}finally{if(ticket===attempt)running=false;}};
+ const schedule=()=>{clearTimeout(timer);timer=setTimeout(()=>{if(valid()&&voiceEnabled()&&!running&&button.getAttribute('aria-pressed')!=='true')void start();},250);};
  const toggle=()=>{if(!valid())return;if(running||button.getAttribute('aria-pressed')==='true'){setting.checked=false;localStorage.setItem(key(),'off');stop();report.textContent='Dinleme durduruldu.';}else{setting.checked=true;localStorage.setItem(key(),'on');void start(true);}};
  button.addEventListener('pointerdown',e=>e.stopPropagation(),{signal:events.signal});
  button.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();toggle();},{signal:events.signal});
