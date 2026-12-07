@@ -37,6 +37,6 @@ export function bindVoice(host,{lang='en-US',onAnswer,canStart=()=>true,customSt
 }
 if(typeof document!=='undefined'){
  document.addEventListener('change',e=>{if(e.target.matches?.('[data-voice-setting]'))localStorage.setItem(key(),e.target.checked?'on':'off');});
- document.addEventListener('keydown',e=>{if(!session||e.repeat||e.isComposing||e.ctrlKey||e.metaKey||e.altKey||e.key.toLowerCase()!=='p')return;if(e.target.closest?.('input:not([type=checkbox]),textarea,[contenteditable=true]')&&!e.shiftKey&&(!voiceEnabled()||e.target.value))return;e.preventDefault();e.stopImmediatePropagation();session.toggle();},true);
+ document.addEventListener('keydown',e=>{if(!session||e.repeat||e.isComposing||e.ctrlKey||e.metaKey||e.altKey||e.key.toLowerCase()!=='p')return;if(e.target.closest?.('input:not([type=checkbox]),textarea,[contenteditable=true]')&&(session.host?.id==='fc2-deep'||!e.shiftKey&&(!voiceEnabled()||e.target.value)))return;e.preventDefault();e.stopImmediatePropagation();session.toggle();},true);
  document.addEventListener('visibilitychange',()=>{if(document.hidden)session?.stop();});window.addEventListener('pagehide',releaseVoice);
 }
