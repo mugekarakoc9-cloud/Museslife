@@ -60,8 +60,8 @@ function setupDeepKeys(host,actions){
   if(select&&!e.altKey)return;
   const action=deepKeyAction({key:e.key,editing,alt:e.altKey,shift:e.shiftKey,ctrl:e.ctrlKey,meta:e.metaKey});
   let handled=false;
-  if(action==='submit'){const form=target.closest?.('form');if(form){e.preventDefault();e.stopImmediatePropagation();const answer=form.elements.answer;if(answer?.disabled)return;if(!answer?.value.trim()){answer?.focus();return;}form.requestSubmit();return;}}
-  if(action==='next'){const focused=target.closest?.('button,summary');const next=actions.next?.();if(e.key===' '&&focused&&focused!==next)return;handled=click(next);if(!handled&&e.key==='Enter'&&focused)handled=click(focused);}
+  if(action==='submit'){const form=target.closest?.('form');if(form){e.preventDefault();e.stopImmediatePropagation();const answer=form.elements.answer;if(answer?.disabled)return;if(!answer?.value.trim()){answer?.focus();return;}if(form.requestSubmit)form.requestSubmit();else click(form.querySelector('button.primary'));return;}}
+  if(action==='next'){const focused=target.closest?.('button,summary');const next=actions.next?.();if(e.key===' '&&focused&&focused!==next&&!host.querySelector('#fc2-deep-next'))return;handled=click(next);if(!handled&&e.key==='Enter'&&focused)handled=click(focused);}
   if(action==='mic')handled=click(host.querySelector('[data-study-mic]'));
   if(action==='listen')handled=click(host.querySelector('#fc2-deep-audio,#fc2-learn-audio'));
   if(action==='skip')handled=click(host.querySelector('#fc2-deep-skip,#fc2-deep-undo'));
@@ -203,7 +203,7 @@ function questionLanguage(q){
 }
 function readQuestion(q,host,{force=false,lesson=false}={}){
  if(!force&&!readEnabled()&&!q.audio)return Promise.resolve();
- stopQuestionAudio();const ticket=questionGeneration,lang=questionLanguage(q),text=String(lesson?(q.audio||q.lesson||q.prompt):(q.audio||q.prompt)).replace(/\*\*/g,'').replace(/_{2,}/g,lang==='tr-TR'?' boşluk ':' blank ').trim().slice(0,1200);
+ stopQuestionAudio();const ticket=questionGeneration,lang=lesson&&q.lesson&&!q.audio?'en-US':questionLanguage(q),text=String(lesson?(q.audio||q.lesson||q.prompt):(q.audio||q.prompt)).replace(/\*\*/g,'').replace(/_{2,}/g,lang==='tr-TR'?' boşluk ':' blank ').trim().slice(0,1200);
  if(!text)return Promise.resolve();
  const valid=()=>ticket===questionGeneration&&host.isConnected&&host.closest('dialog')?.open&&!document.hidden;
  const status=host.querySelector('[data-fc2-reading]');
@@ -213,7 +213,7 @@ function readQuestion(q,host,{force=false,lesson=false}={}){
    report('Soru okunuyor…');
    if(db.who()!=='1')throw Error('local');
    const key=lang+'|'+text;let blob=questionCache.get(key);
-   if(!blob){const abort=new AbortController();questionAbort=abort;const response=await fetch('/api/azure/tts',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({text,lang}),signal:abort.signal});if(!response.ok)throw Error('Azure TTS '+response.status);blob=await response.blob();if(!valid())return;questionCache.set(key,blob);if(questionCache.size>40)questionCache.delete(questionCache.keys().next().value);}
+   if(!blob){const abort=new AbortController();questionAbort=abort;const timeout=setTimeout(()=>abort.abort(),10000);try{const response=await fetch('/api/azure/tts',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({text,lang}),signal:abort.signal});if(!response.ok)throw Error('Azure TTS '+response.status);blob=await response.blob();}finally{clearTimeout(timeout);}if(!valid())return;questionCache.set(key,blob);if(questionCache.size>40)questionCache.delete(questionCache.keys().next().value);}
    if(!valid())return;questionUrl=URL.createObjectURL(blob);const audio=new Audio(questionUrl);questionAudio=audio;
    await new Promise((resolve,reject)=>{const timer=setTimeout(()=>{audio.pause();resolve();},30000);const done=()=>{clearTimeout(timer);resolve();};audio.onended=done;audio.onpause=done;audio.onerror=()=>{clearTimeout(timer);reject(Error('playback'));};audio.play().catch(e=>{clearTimeout(timer);reject(e);});});
   }catch(e){
@@ -274,7 +274,7 @@ function deepSession(mode,items,paint){
    const own=q.kind==='own';box.innerHTML='<form class="form"><label>'+(own?'İngilizce kendi cümlen<textarea name="answer" rows="3" maxlength="4000" required></textarea>':'Yanıt<input name="answer" autocomplete="off" autocapitalize="off" required>')+'</label><button class="primary">'+(own?'Cümleyi kaydet':'Kontrol et')+'</button>'+(own?'<button type="button" class="soft" id="fc2-deep-skip">Şimdilik geç</button>':'')+'</form>';
    const form=box.querySelector('form');form.onsubmit=e=>{e.preventDefault();const v=form.elements.answer.value.trim();if(v)submit(v,own?null:deepCheck(q,v));};form.elements.answer.focus();if(own)box.querySelector('#fc2-deep-skip').onclick=()=>{cursor++;draw();};
   }
-  const host=box.closest('.study');bindReading(host,q);setupDeepKeys(host,{options:()=>[...box.querySelectorAll(q.kind==='review'?'button':'[data-choice],[data-token]')],next:()=>feedback.querySelector('#fc2-deep-next')||box.querySelector('#fc2-deep-check')||box.querySelector('form button[type=submit],form button.primary')||(q.kind==='review'&&box.querySelectorAll('button').length===1?box.querySelector('button'):null)});if(!host.contains(document.activeElement))host.focus();if(q.kind!=='review')voice=bindVoice(host,{lang:x.data.lang,auto:q.kind!=='own',canStart:()=>!busy&&active(),waitAudio:async()=>{await questionReading;},onAnswer:t=>{if(q.kind==='own'){const input=box.querySelector('textarea');if(input)input.value=t;}else submit(t,deepCheck(q,t));}});
+  const host=box.closest('.study');setupDeepKeys(host,{options:()=>[...box.querySelectorAll(q.kind==='review'?'button':'[data-choice],[data-token]')],next:()=>feedback.querySelector('#fc2-deep-next')||box.querySelector('#fc2-deep-check')||box.querySelector('form button[type=submit],form button.primary')||(q.kind==='review'&&box.querySelectorAll('button').length===1?box.querySelector('button'):null)});if(!host.contains(document.activeElement))host.focus();if(q.kind!=='review')voice=bindVoice(host,{lang:x.data.lang,auto:q.kind!=='own',canStart:()=>!busy&&active(),waitAudio:async()=>{await questionReading;},onAnswer:t=>{if(q.kind==='own'){const input=box.querySelector('textarea');if(input)input.value=t;}else submit(t,deepCheck(q,t));}});bindReading(host,q);
  }
  draw();
 }
